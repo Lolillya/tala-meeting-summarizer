@@ -91,12 +91,13 @@ def clear_model_cache() -> None:
 def model_ready(name: str) -> bool:
     """True when the model files are already on disk (B12). Never downloads, never loads."""
     try:
-        faster_whisper.utils.download_model(
+        path = faster_whisper.utils.download_model(
             name, cache_dir=str(models_dir()), local_files_only=True
         )
+        # A half-downloaded model has a folder but no weights file.
+        return (Path(path) / "model.bin").is_file()
     except Exception:  # noqa: BLE001 - any failure means "not ready"
         return False
-    return True
 
 
 # Not a GPU problem: a retry on the CPU would hit the same missing files or network.

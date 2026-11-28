@@ -1,11 +1,11 @@
-from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from tala import config, options, status, transcription
 from tala.api.errors import ApiError
+from tala.audio_files import is_disk_full
 
 router = APIRouter()
 
@@ -23,11 +23,12 @@ class SettingsPatch(BaseModel):
     """Any subset of Settings. Unknown fields, and the read-only api_key_set, are refused."""
 
     model_config = ConfigDict(extra="forbid")
-    your_name: str | None = None
-    whisper_model: str | None = None
+    # Optional but never null, except language: keeps the generated schema honest.
+    your_name: str = Field(default=None)  # type: ignore[assignment]
+    whisper_model: str = Field(default=None)  # type: ignore[assignment]
     language: str | None = None
-    claude_model: str | None = None
-    output_folder: str | None = None
+    claude_model: str = Field(default=None)  # type: ignore[assignment]
+    output_folder: str = Field(default=None)  # type: ignore[assignment]
 
     @field_validator("*", mode="before")
     @classmethod
@@ -88,7 +89,7 @@ def patch_settings(body: SettingsPatch) -> Settings:
     changes = body.model_dump(exclude_unset=True)
     if "output_folder" in changes:
         try:
-            config.validate_output_folder(Path(changes["output_folder"]))
+            config.output_root(config.Settings(output_folder=changes["output_folder"]))
         except config.OutputFolderError as e:
             raise ApiError(
                 "VALIDATION_ERROR",
@@ -99,12 +100,24 @@ def patch_settings(body: SettingsPatch) -> Settings:
     try:
         return _view(config.update_settings(changes))
     except PermissionError as e:
-        # No settings-specific code in contract v1.0; FILE_IN_USE is the closest (a file held
-        # by another program, nothing changed). Proposed to architect.
+        # No settings-specific code in contract v1.0; FILE_IN_USE is the closest.
         raise ApiError(
             "FILE_IN_USE",
-            "Windows has Tala's settings file open in another program, so Tala couldn't "
-            "save. Nothing changed. Close it and try again.",
+            "Another program is using Tala's settings file, so Tala couldn't save your "
+            "changes. Nothing changed. Try again in a moment.",
+            409,
+        ) from e
+    except OSError as e:
+        if is_disk_full(e):
+            raise ApiError(
+                "DISK_FULL",
+                "Tala couldn't save your settings. Check that this PC has free space, "
+                "then try again.",
+                507,
+            ) from e
+        raise ApiError(
+            "FILE_IN_USE",
+            "Tala couldn't save your settings. Nothing changed. Try again in a moment.",
             409,
         ) from e
 

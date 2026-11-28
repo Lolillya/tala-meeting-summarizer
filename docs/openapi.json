@@ -277,25 +277,11 @@
       "SettingsPatch": {
         "properties": {
           "your_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
             "title": "Your Name"
           },
           "whisper_model": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
             "title": "Whisper Model"
           },
           "language": {
@@ -310,25 +296,11 @@
             "title": "Language"
           },
           "claude_model": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
             "title": "Claude Model"
           },
           "output_folder": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
             "title": "Output Folder"
           }
         },

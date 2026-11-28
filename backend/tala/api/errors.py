@@ -65,7 +65,10 @@ def _validation_fields(exc: RequestValidationError) -> dict[str, str]:
     for err in exc.errors():
         loc = [str(p) for p in err["loc"]]
         key = ".".join(loc[1:] if len(loc) > 1 else loc) or "request"
-        fields.setdefault(key, _FIELD_REASONS.get(err["type"], "This value isn't valid."))
+        reason = _FIELD_REASONS.get(err["type"], "This value isn't valid.")
+        if err["type"] == "value_error":  # raised by options.check: fixed strings only
+            reason = str(err["ctx"]["error"])
+        fields.setdefault(key, reason)
     return fields
 
 

@@ -83,7 +83,7 @@ def allowed_origin() -> str:
 
 
 def api_key_set() -> bool:
-    return bool(os.environ.get("ANTHROPIC_API_KEY"))
+    return bool(os.environ.get("ANTHROPIC_API_KEY", "").strip())
 
 
 def data_dir() -> Path:

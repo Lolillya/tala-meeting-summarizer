@@ -77,7 +77,7 @@ Every failed request uses the same shape, with a matching HTTP status. This incl
 | `MEETING_BUSY`              | 409  | The meeting is recording, stopping, transcribing or writing its summary, or has a queued job. Wait for it to finish.                  |
 | `INVALID_STATE`             | 409  | The meeting isn't in a state that allows this (for example a summary before the transcript exists). `details.status`.                  |
 | `API_KEY_MISSING`           | 409  | A summary was requested but `ANTHROPIC_API_KEY` isn't set. No job is created.                                                          |
-| `FILE_IN_USE`               | 409  | Windows has a meeting file open in another program, so it can't be deleted. Nothing was removed.                                       |
+| `FILE_IN_USE`               | 409  | Windows has a meeting file, or Tala's settings file, open in another program, so Tala can't delete or save it. Nothing changed. Show the message as is; on Settings, don't reuse the delete-dialog wording. |
 | `BAD_REQUEST`               | 400, 413, 415 | The HTTP layer refused the request (malformed body, too large, wrong content type). A frontend bug; never shown to users as is. |
 | `METHOD_NOT_ALLOWED`        | 405  | The path exists but not with this HTTP method (a frontend bug, never shown to users as is).                                            |
 | `INTERNAL_ERROR`            | 500  | Anything unexpected. The details are logged, never sent to the frontend. `details.request_id` matches the backend log line.          |
@@ -290,7 +290,7 @@ Warnings aren't errors: the request succeeds, and they appear in a `warnings` li
 - `whisper_model`: one of the `whisper_models` names in `GET /settings/options`. Default `"small"`.
 - `language`: `null` (detect automatically) or a language code from `GET /settings/options`.
 - `claude_model`: one of the `claude_models` ids in `GET /settings/options`. Default `"claude-sonnet-5-5"`.
-- `output_folder`: an absolute path to a folder that exists and can be written to. Default `%USERPROFILE%\Documents\Meeting Notes` (created on first run). A change affects **new** meetings only; existing meetings keep their `folder_path`.
+- `output_folder`: an absolute path to a folder that exists and can be written to. Default `%USERPROFILE%\Documents\Meeting Notes`. Tala creates the default folder when it is saved through `PATCH /settings` or when the first recording starts; any other folder must already exist. `language` also accepts `""`, treated as `null`. A change affects **new** meetings only; existing meetings keep their `folder_path`.
 - `api_key_set`: **read-only**, `true` when `ANTHROPIC_API_KEY` is set. Sending it in `PATCH` is a `VALIDATION_ERROR`.
 - Not here, on purpose: the theme (frontend-only), the first-run "done" flag (frontend-only), a summary language (always English), and the prototype's echo removal, device and keep-audio options (always on, always auto, always keep).
 

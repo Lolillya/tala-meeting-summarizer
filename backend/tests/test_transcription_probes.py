@@ -398,15 +398,16 @@ def test_failed_load_is_not_cached_and_can_be_retried(monkeypatch: pytest.Monkey
 
 
 def test_model_ready_uses_download_model_local_only_and_never_loads(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    (tmp_path / "model.bin").write_bytes(b"x")
     seen: list[tuple[str, dict[str, object]]] = []
 
     def fake_download(name: str, **kw: object) -> str:
         seen.append((name, kw))
         if name == "missing":
             raise FileNotFoundError("not on disk")
-        return "/models/x"
+        return str(tmp_path)
 
     monkeypatch.setattr("faster_whisper.utils.download_model", fake_download)
     monkeypatch.setattr("faster_whisper.WhisperModel", lambda *_a, **_k: pytest.fail("no load"))
