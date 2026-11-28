@@ -18,6 +18,7 @@ from tala.api import (
     routes_events,
     routes_health,
     routes_jobs,
+    routes_models,
     routes_recording,
     routes_settings,
 )
@@ -36,6 +37,7 @@ ROUTERS: tuple[APIRouter, ...] = (
     routes_jobs.router,
     routes_devices.router,
     routes_recording.router,
+    routes_models.router,
 )
 # "localhost" is for the dev uvicorn command; Electron uses 127.0.0.1.
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]

@@ -166,6 +166,7 @@
 - **Risks addressed:** consent, disk full, file size, no computer audio.
 
 ### B12. Whisper model download job
+- **Status:** done 2026-11-29 (1152 tests total). `POST /models/whisper/{name}/download`; B13 calls `models.ensure_model(name, ctx, cancel_code="TRANSCRIPTION_INTERRUPTED")` inside the transcribe job (single-flight per model; a waiter shows `downloading_model`, reuses a failure it waited out, stops on cancel), then sets stage `loading_model`. Runtime dep `httpx2` declared (the backend must never import dev-only `httpx`). `tala/__init__.py` sets Hugging Face privacy defaults (telemetry off, no implicit token, `HF_HOME` under the data dir) before anything imports `huggingface_hub`. Manual check: a real `tiny` download (progress shape with hf_xet; error when the connection drops).
 - **Depends on:** B9, B5.
 - **Files:** `backend/tala/models.py`, `backend/tala/api/routes_models.py` (or the path v1.0 names), `backend/tests/test_models.py`.
 - **Reuses:** the download hidden in `load_whisper` 362–392, made explicit.

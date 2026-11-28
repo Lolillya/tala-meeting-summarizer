@@ -363,6 +363,56 @@
           }
         }
       }
+    },
+    "/api/v1/models/whisper/{name}/download": {
+      "post": {
+        "summary": "Download Whisper Model",
+        "description": "202 with the job; the same job while one is queued or running; 200 with null if ready.",
+        "operationId": "download_whisper_model_api_v1_models_whisper__name__download_post",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadStarted"
+                }
+              }
+            }
+          },
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadStarted"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -452,6 +502,26 @@
           "computer_audio"
         ],
         "title": "DevicesOut"
+      },
+      "DownloadStarted": {
+        "properties": {
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_id"
+        ],
+        "title": "DownloadStarted"
       },
       "ErrorBody": {
         "properties": {

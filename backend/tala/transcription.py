@@ -22,6 +22,7 @@ from typing import Any, Literal
 
 import faster_whisper
 import faster_whisper.utils
+import httpx2
 import huggingface_hub.errors
 import numpy as np
 
@@ -104,6 +105,7 @@ def model_ready(name: str) -> bool:
 _NOT_GPU_ERRORS = (
     huggingface_hub.errors.LocalEntryNotFoundError,
     huggingface_hub.errors.HfHubHTTPError,
+    httpx2.TransportError,
     ConnectionError,
 )
 
