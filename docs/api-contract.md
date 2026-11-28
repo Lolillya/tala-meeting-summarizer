@@ -17,7 +17,7 @@ This is the single agreement between the **frontend** (Electron + React) and the
 | Times      | ISO 8601 in UTC, e.g. `"2026-11-28T06:00:00Z"`. The frontend shows local time.                                              |
 | Durations  | Whole seconds, e.g. `"duration_s": 2530`. Transcript positions are seconds with one decimal, e.g. `"start_s": 41.2`.        |
 | Sizes      | Bytes, e.g. `"size_bytes": 84512345`. The frontend formats them ("80.6 MB").                                                |
-| IDs        | Opaque strings: `mtg_` or `job_` plus 32 hex characters (UUID v4), e.g. `"mtg_4f1c2a…"`.                                    |
+| IDs        | Opaque strings: `mtg_` or `job_` plus 32 hex characters (UUID v4), e.g. `"mtg_4f1c2a9b0d3e4c7f8a1b2c3d4e5f6a7b…"`.                                    |
 | Tracks     | Always the keys `"me"` (the microphone, file `mic.wav`) and `"others"` (computer audio, file `computer.wav`).               |
 | Versioning | The `/api/v1` prefix. Breaking changes need `/api/v2` and a new contract version.                                           |
 
@@ -78,7 +78,9 @@ Every failed request uses the same shape, with a matching HTTP status. This incl
 | `INVALID_STATE`             | 409  | The meeting isn't in a state that allows this (for example a summary before the transcript exists). `details.status`.                  |
 | `API_KEY_MISSING`           | 409  | A summary was requested but `ANTHROPIC_API_KEY` isn't set. No job is created.                                                          |
 | `FILE_IN_USE`               | 409  | Windows has a meeting file open in another program, so it can't be deleted. Nothing was removed.                                       |
-| `INTERNAL_ERROR`            | 500  | Anything unexpected. The details are logged, never sent to the frontend.                                                               |
+| `BAD_REQUEST`               | 400, 413, 415 | The HTTP layer refused the request (malformed body, too large, wrong content type). A frontend bug; never shown to users as is. |
+| `METHOD_NOT_ALLOWED`        | 405  | The path exists but not with this HTTP method (a frontend bug, never shown to users as is).                                            |
+| `INTERNAL_ERROR`            | 500  | Anything unexpected. The details are logged, never sent to the frontend. `details.request_id` matches the backend log line.          |
 
 ### Job errors (stored on the meeting, sent in `job.failed`)
 
@@ -137,7 +139,7 @@ Warnings aren't errors: the request succeeds, and they appear in a `warnings` li
 ```json
 {
   "code": "CLAUDE_TIMEOUT",
-  "message": "Claude didn't answer within 3 minutes. Your audio and transcript are saved, so nothing from the meeting is lost.",
+  "message": "Claude didn't answer within 3 min. Your audio and transcript are saved, so nothing from the meeting is lost.",
   "at": "2026-11-26T16:41:00Z",
   "details": { "timeout_s": 180 }
 }
@@ -160,7 +162,7 @@ Warnings aren't errors: the request succeeds, and they appear in a `warnings` li
 
 - `state`: `"pending"`, `"running"`, `"done"`, `"failed"` or `"silent"` (the track had no sound and was skipped).
 - `percent`: transcription progress of this track, 0–100. For `failed`, it's where it stopped ("Stopped at 41%").
-- `words`: word count once `done` ("Your mic transcribed · 1,812 words"), otherwise `null`.
+- `words`: word count once `done` ("Your mic transcribed · 1,812 words"), otherwise `null`. It counts what Whisper heard on that track **before** echo removal, so the Processing and Meeting screens show the same number. (`talk_s` is measured after echo removal.)
 - `talk_s`: seconds of speech on this track (sum of segment lengths after echo removal), once `done`. The "Who talked" split is `talk_s` of each track over their sum.
 - `size_bytes`: size of the 16 kHz mono WAV, or `null` while recording or stopping.
 
@@ -168,7 +170,7 @@ Warnings aren't errors: the request succeeds, and they appear in a `warnings` li
 
 ```json
 {
-  "id": "mtg_4f1c2a",
+  "id": "mtg_4f1c2a9b0d3e4c7f8a1b2c3d4e5f6a7b",
   "title": "Weekly product sync",
   "started_at": "2026-11-24T10:00:00Z",
   "duration_s": 2530,
@@ -184,7 +186,7 @@ Warnings aren't errors: the request succeeds, and they appear in a `warnings` li
 
 ```json
 {
-  "id": "mtg_4f1c2a",
+  "id": "mtg_4f1c2a9b0d3e4c7f8a1b2c3d4e5f6a7b",
   "title": "Weekly product sync",
   "started_at": "2026-11-24T10:00:00Z",
   "ended_at": "2026-11-24T10:42:10Z",
@@ -239,9 +241,9 @@ Warnings aren't errors: the request succeeds, and they appear in a `warnings` li
 
 ```json
 {
-  "id": "job_91ab",
+  "id": "job_91ab3c5d7e9f4a1b9c2d4e6f8a0b1c3d",
   "kind": "transcribe",
-  "meeting_id": "mtg_4f1c2a",
+  "meeting_id": "mtg_4f1c2a9b0d3e4c7f8a1b2c3d4e5f6a7b",
   "state": "running",
   "stage": "transcribing",
   "percent": 80,
@@ -300,7 +302,7 @@ Warnings aren't errors: the request succeeds, and they appear in a `warnings` li
 
 | Method | Path        | Auth | Response                                                                                                                                                                |
 | ------ | ----------- | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/health`   | none | `200 { "status": "ok", "version": "1.0.0", "api_version": "1.0" }`                                                                                                      |
+| GET    | `/health`   | none | `200 { "status": "ok", "version": "0.1.0", "api_version": "1.0" }`                                                                                                      |
 | GET    | `/status`   | yes  | `200 { "api_key_set": true, "whisper_model": "small", "whisper_model_ready": false, "recording": false, "soundcheck": false }`                                         |
 | POST   | `/shutdown` | yes  | `202 { "stopping_recording": true }`. The backend stops the sound check, stops any recording **cleanly** (files closed and converted, a `transcribe` job queued), then exits. |
 
@@ -507,8 +509,8 @@ Every state in `design-system/claude.md` and `docs/designs/`, and what drives it
 
 ## 7. Keeping both sides in sync
 
-1. **Backend:** the FastAPI request and response models (Pydantic) mirror the objects in section 3 exactly. FastAPI publishes the schema at `/openapi.json`.
-2. **Frontend types are generated, never hand-written.** Run `npx openapi-typescript http://127.0.0.1:{port}/openapi.json -o frontend/src/api/schema.ts`. Before the backend exists, write the types once from this file.
+1. **Backend:** the FastAPI request and response models (Pydantic) mirror the objects in section 3 exactly. The running backend does **not** serve `/openapi.json` (no unauthenticated schema on a local port). The schema is dumped offline: `python -m tala.openapi > docs/openapi.json` (uses `create_app().openapi()`), and the dump is committed.
+2. **Frontend types are generated, never hand-written.** Run `npx openapi-typescript docs/openapi.json -o frontend/src/api/schema.ts`. Before the backend exists, write the types once from this file.
 3. **Frontend mocks:** until the real endpoints exist, the frontend uses **MSW** (Mock Service Worker) handlers in `frontend/src/api/mocks/`. They return the example JSON from this file, including the error cases.
 4. **Checks:** `qa-tester` adds a backend test that every route in section 4 exists with the right method and status codes. `code-reviewer` runs the `tala-contract-check` skill before each commit that touches `frontend/src/api/` or the backend routes.
 

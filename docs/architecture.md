@@ -43,7 +43,7 @@ Tala is one Windows desktop app for one person on one PC. There are no servers, 
 | Component | Owner | Notes |
 |---|---|---|
 | Electron main | `frontend-dev` (Phase 4–5) | Starts and stops the backend. Opens folders only from a `folder_path` the backend returned. |
-| React renderer | `frontend-dev` | Types generated from `/openapi.json`; MSW mocks until the backend exists. |
+| React renderer | `frontend-dev` | Types generated from `docs/openapi.json` (offline dump); MSW mocks until the backend exists. |
 | FastAPI backend (`backend/tala/`) | `backend-dev` | Package `tala`, run as `python -m tala --port <n>`; tests in `backend/tests/`. |
 | Contract | `architect` | `docs/api-contract.md`. |
 

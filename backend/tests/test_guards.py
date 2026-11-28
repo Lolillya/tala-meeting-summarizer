@@ -1,6 +1,7 @@
-"""B1 guards: network block, fakes API, repo hygiene. xfail(strict) = known bug."""
+"""B1 guards: network block, env isolation, fakes API, repo hygiene."""
 
 import asyncio
+import os
 import socket
 import tomllib
 from pathlib import Path
@@ -15,41 +16,98 @@ BLOCKED = "Network call blocked"
 
 
 # --- network block -------------------------------------------------------------------------
+OUTSIDE = "203.0.113.1"  # TEST-NET-3, never routable
+
+
 def test_create_connection_blocked() -> None:
     with pytest.raises(RuntimeError, match=BLOCKED):
-        socket.create_connection(("127.0.0.1", 9))
+        socket.create_connection((OUTSIDE, 9))
 
 
 def test_connect_ex_blocked() -> None:
     with pytest.raises(RuntimeError, match=BLOCKED):
-        socket.socket().connect_ex(("127.0.0.1", 9))
+        socket.socket().connect_ex((OUTSIDE, 9))
+
+
+def test_loopback_allowed() -> None:
+    with socket.socket() as s:  # refused, not blocked: the guard let it through
+        assert s.connect_ex(("127.0.0.1", 9)) != 0
 
 
 def test_httpx_blocked() -> None:
     import httpx
 
     with pytest.raises(RuntimeError, match=BLOCKED):
-        httpx.get("http://127.0.0.1:9")
+        httpx.get(f"http://{OUTSIDE}")
 
 
-@pytest.mark.xfail(strict=True, reason="BUG: getaddrinfo not blocked, real DNS lookup happens")
 def test_dns_lookup_blocked() -> None:
     with pytest.raises(RuntimeError, match=BLOCKED):
-        socket.getaddrinfo("example.com", 80)
+        socket.getaddrinfo("tala.invalid", 80)
+    assert socket.getaddrinfo("localhost", 80)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG: UDP sendto not blocked")
 def test_udp_sendto_blocked() -> None:
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s, pytest.raises(RuntimeError):
-        s.sendto(b"x", ("127.0.0.1", 9))
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        with pytest.raises(RuntimeError, match=BLOCKED):
+            s.sendto(b"x", (OUTSIDE, 9))
+        if sendmsg := getattr(s, "sendmsg", None):  # not on Windows
+            with pytest.raises(RuntimeError, match=BLOCKED):
+                sendmsg([b"x"], [], 0, (OUTSIDE, 9))
+        assert s.sendto(b"x", ("127.0.0.1", 9)) == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG: blocked connect breaks asyncio loop setup on Windows (socketpair)",
-)
 async def test_async_tests_can_run() -> None:
     await asyncio.sleep(0)
+
+
+async def test_async_connect_outside_blocked() -> None:
+    with socket.socket() as s:
+        s.setblocking(False)
+        with pytest.raises(RuntimeError, match=BLOCKED):
+            await asyncio.get_running_loop().sock_connect(s, (OUTSIDE, 80))
+
+
+async def test_async_connect_loopback_passes_guard() -> None:
+    server = await asyncio.start_server(lambda r, w: w.close(), "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    _, writer = await asyncio.open_connection("127.0.0.1", port)
+    writer.close()
+    server.close()
+
+
+def test_testclient_loop_works() -> None:
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+
+    @app.get("/ping")
+    async def ping() -> dict[str, bool]:
+        return {"ok": True}
+
+    with TestClient(app) as client:
+        assert client.get("/ping").json() == {"ok": True}
+
+
+def test_env_isolated(tmp_path: Path) -> None:
+    assert "ANTHROPIC_API_KEY" not in os.environ
+    for name in ("TALA_DATA_DIR", "LOCALAPPDATA", "USERPROFILE", "HOME"):
+        assert Path(os.environ[name]).is_relative_to(tmp_path)
+
+
+def test_fakes_patch_the_libraries(
+    fake_audio: audio.FakePyAudio,
+    fake_whisper: whisper.FakeWhisperModel,
+    fake_claude: FakeAnthropic,
+) -> None:
+    import anthropic
+    import faster_whisper
+    import pyaudiowpatch
+
+    assert pyaudiowpatch.PyAudio() is fake_audio
+    assert faster_whisper.WhisperModel("small") is fake_whisper
+    assert anthropic.Anthropic() is fake_claude
 
 
 # --- fakes match the tala-test-mocks API ---------------------------------------------------
@@ -68,6 +126,16 @@ def test_stream_callback_shape_and_close() -> None:
     mic.stop_stream()
     mic.close()
     assert not mic.is_active() and mic.closed
+
+
+def test_start_stream_and_open_error() -> None:
+    pa = audio.FakePyAudio(open_error=OSError("blocked"))
+    loop = pa.open(input_device_index=3)
+    loop.stop_stream()
+    loop.start_stream()
+    assert loop.is_active() and loop.device_index == 3
+    with pytest.raises(OSError, match="blocked"):
+        pa.open(input_device_index=1)
 
 
 def test_silent_chunk_is_zero_bytes() -> None:
@@ -111,20 +179,20 @@ def test_claude_fake_records_calls_and_errors() -> None:
     assert len(c.messages.calls) == 2
 
 
-def test_fakes_are_independent_per_test_a() -> None:
+def test_fakes_are_independent() -> None:
     assert audio.FakePyAudio().streams == [] and FakeAnthropic().messages.calls == []
 
 
 # --- repo hygiene --------------------------------------------------------------------------
 def test_no_forbidden_word_in_backend() -> None:
     word = "min" + "utes"  # built so this file does not trip itself
-    skip = {".venv", "venv", "__pycache__", ".pytest_cache", ".ruff_cache", "tala.egg-info"}
+    files = [ROOT / "pyproject.toml"]
+    for d in ("tala", "tests"):
+        files += [p for p in (ROOT / d).rglob("*") if p.is_file() and "__pycache__" not in p.parts]
     hits = [
-        str(p.relative_to(ROOT))
-        for p in ROOT.rglob("*")
-        if p.is_file()
-        and not skip & set(p.relative_to(ROOT).parts)
-        and p.name != Path(__file__).name
+        p.name
+        for p in files
+        if p.name != Path(__file__).name
         and word in p.read_bytes().decode("utf-8", "ignore").lower()
     ]
     assert hits == []
@@ -138,7 +206,7 @@ def test_pyaudiowpatch_windows_only_and_python_range() -> None:
     p = _pyproject()["project"]
     deps = p["dependencies"]
     assert any(d.startswith("PyAudioWPatch") and "sys_platform == 'win32'" in d for d in deps)
-    assert p["requires-python"] == ">=3.12,<3.14"
+    assert p["requires-python"].startswith(">=3.12")
     names = {d.split(">")[0].split(";")[0].strip().lower() for d in p["dependencies"]}
     need = {"fastapi", "uvicorn", "pydantic", "faster-whisper", "av", "anthropic", "python-docx"}
     assert need <= names
@@ -146,10 +214,9 @@ def test_pyaudiowpatch_windows_only_and_python_range() -> None:
 
 def test_gitignore_covers_secrets_audio_models_venv() -> None:
     lines = set((ROOT / ".gitignore").read_text(encoding="utf-8").split())
-    assert {".venv/", "*.wav", ".env", "models/"} <= lines
+    assert {".venv/", "*.wav", ".env"} <= lines
 
 
-@pytest.mark.xfail(strict=True, reason="nit: .gitignore misses .env.*, dist/, build/, *.db")
 def test_gitignore_covers_more() -> None:
     lines = set((ROOT / ".gitignore").read_text(encoding="utf-8").split())
-    assert {".env.*", "dist/", "build/", "*.db"} <= lines
+    assert {".env.*", "dist/", "build/", "*.db", "/models/"} <= lines

@@ -21,4 +21,4 @@ def test_fakes_import() -> None:
 
 def test_socket_connect_is_blocked() -> None:
     with pytest.raises(RuntimeError, match="Network call blocked"):
-        socket.socket().connect(("127.0.0.1", 9))
+        socket.socket().connect(("203.0.113.1", 9))

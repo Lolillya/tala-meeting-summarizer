@@ -1,4 +1,6 @@
-"""Fake PyAudioWPatch: no hardware. push() drives the stream callback by hand."""
+"""Fake PyAudioWPatch: no hardware. push() drives the stream callback by hand.
+
+Simplification: pcm is always mono 16-bit, even for the 2-channel loopback device."""
 
 import struct
 from collections.abc import Callable, Iterator
@@ -31,8 +33,14 @@ def pcm_chunk(frames: int, amplitude: int = 0) -> bytes:
 
 
 class FakeStream:
-    def __init__(self, cb: Callable[..., Any] | None, frames: int) -> None:
-        self.cb, self.frames, self.active, self.closed = cb, frames, True, False
+    def __init__(
+        self, cb: Callable[..., Any] | None, frames: int, device_index: int | None = None
+    ) -> None:
+        self.cb, self.frames, self.device_index = cb, frames, device_index
+        self.active, self.closed = True, False
+
+    def start_stream(self) -> None:
+        self.active = True
 
     def push(self, amplitude: int = 0, n: int = 1) -> None:
         assert self.cb is not None
@@ -56,8 +64,13 @@ class FakePyAudio:
         self,
         devices: tuple[dict[str, Any], ...] = (MIC, SPEAKERS, LOOPBACK),
         loopback: bool = True,
+        open_error: Exception | None = None,
+        open_error_index: int = MIC["index"],
     ) -> None:
         self.devices, self.loopback = list(devices), loopback
+        # Set open_error (e.g. OSError("Windows blocked the microphone")) to make open() of
+        # input_device_index == open_error_index fail.
+        self.open_error, self.open_error_index = open_error, open_error_index
         self.streams: list[FakeStream] = []
 
     def get_host_api_info_by_type(self, _api: int) -> dict[str, int]:
@@ -82,9 +95,12 @@ class FakePyAudio:
         *,
         stream_callback: Callable[..., Any] | None = None,
         frames_per_buffer: int = 1024,
+        input_device_index: int | None = None,
         **_kw: Any,
     ) -> FakeStream:
-        s = FakeStream(stream_callback, frames_per_buffer)
+        if self.open_error is not None and input_device_index == self.open_error_index:
+            raise self.open_error
+        s = FakeStream(stream_callback, frames_per_buffer, input_device_index)
         self.streams.append(s)
         return s
 

@@ -6,4 +6,10 @@ __pycache__/
 .ruff_cache/
 *.wav
 .env
-models/
+/models/
+.env.*
+dist/
+build/
+*.db
+*.db-wal
+*.db-shm
