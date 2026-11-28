@@ -30,3 +30,7 @@ release/
 *.sqlite
 *.sqlite3
 models/
+
+# Playwright output
+e2e/shots/
+e2e/test-results/
