@@ -263,12 +263,12 @@ Warnings aren't errors: the request succeeds, and they appear in a `warnings` li
 - `kind`: `"transcribe"`, `"summary"` or `"model_download"`. Stopping a recording queues **only** `transcribe`. Claude runs only in `summary`.
 - `meeting_id`: `null` for `model_download`.
 - `state`: `"queued"`, `"running"`, `"done"` or `"failed"`.
-- `stage`:
+- `stage`: `null` while `state` is `"queued"` (the UI shows "Waiting"); otherwise:
   - `transcribe`: `"downloading_model"`, `"loading_model"`, `"transcribing"`, `"merging"`;
   - `summary`: `"writing_summary"` (no percent from Claude: `percent` stays `null` and the UI shows an indeterminate bar);
   - `model_download`: `"downloading_model"`.
 - `percent`: 0–100 for the **whole job**, or `null` when unknown.
-- `tracks`: per-track progress for `transcribe` jobs (fields as in `TrackInfo`), `null` for other kinds.
+- `tracks`: per-track progress for `transcribe` jobs (fields as in `TrackInfo`), `null` for other kinds and while queued.
 - `whisper_model`: the model for `transcribe` and `model_download` jobs, otherwise `null`.
 - `error`: `null` or `{ "code", "message", "details" }` from the job-error table.
 - One worker per kind: a `summary` job never waits behind a long transcription, and two `transcribe` jobs run one after the other.
@@ -442,7 +442,7 @@ Jobs are not saved. The meeting's status in SQLite is the lasting record.
 
 The browser's `EventSource` can't send headers, so the frontend reads the stream with a fetch-based client, such as `@microsoft/fetch-event-source`. It reconnects automatically. Events aren't replayed: after reconnecting, the frontend reads `GET /recordings/current`, `GET /jobs` and the meeting it shows, so it catches anything it missed.
 
-Each event has a type and a JSON `data` body:
+The stream starts with an SSE comment line (`: connected`); clients ignore any message with an empty event name. Each event has a type and a JSON `data` body:
 
 | Event                | When                                                  | `data`                                                                                                                  |
 | -------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
@@ -457,7 +457,7 @@ Each event has a type and a JSON `data` body:
 | `job.failed`         | a job fails                                           | `{ "job_id": "...", "kind": "transcribe", "meeting_id": "...", "error": { "code": "...", "message": "...", "details": {} } }` |
 | `meeting.updated`    | a meeting is created, edited or changes status         | `{ "meeting_id": "...", "status": "transcript_ready" }`. Refetch what you show.                                         |
 | `meeting.deleted`    | a meeting is deleted                                  | `{ "meeting_id": "..." }`                                                                                               |
-| `ping`               | every 15 s                                            | `{}`                                                                                                                    |
+| `ping`               | after 15 s with no other event                        | `{}`                                                                                                                    |
 
 - The live "Who's talking" lanes on the Recording screen are drawn from `audio.levels` (a track counts as talking above a level the frontend picks).
 - Desktop notifications ("Tala shows a notification when the summary is ready") are Electron's job, on `job.done`.
