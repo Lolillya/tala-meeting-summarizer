@@ -1,0 +1,13 @@
+{
+  "output_folder": "~/Documents/Meeting Notes",
+  "your_name": "Me",
+  "others_label": "Others",
+  "whisper_model": "small",
+  "whisper_device": "auto",
+  "language": null,
+  "claude_model": "claude-sonnet-5-5",
+  "max_summary_tokens": 4000,
+  "minutes_language": "English",
+  "remove_echo": true,
+  "keep_audio": true
+}

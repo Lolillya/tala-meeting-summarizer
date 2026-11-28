@@ -1,0 +1,243 @@
+# Phase 3 plan: backend
+
+> **Goal:** a local FastAPI service on `127.0.0.1` that records, transcribes, writes summaries on request and keeps the meeting history, exactly as `docs/api-contract.md` v1.0 says.
+> **Author:** `architect`, 2026-11-28. **Inputs:** `.claude/CLAUDE.md`, `docs/api-contract.md` (DRAFT v0.1), `docs/api-contract-review.md` (accepted direction), `prototype/meeting_recorder.py`, `docs/designs/`.
+
+## Definition of done for Phase 3
+
+1. Every endpoint and event in `docs/api-contract.md` **v1.0** exists in `backend/`. `tala-contract-check` reports "Contract OK" for the backend side.
+2. `pytest`, `ruff check` and `pyright` pass on a PC with **no microphone, no speakers, no Whisper model and no network**.
+3. Tests prove the Tala rules: consent is required, Claude is never called before Generate summary, only transcript text goes to Claude, the API key never appears in a response, log or file, and a failed step keeps the audio and transcript.
+4. The user has run the manual checklist in `docs/testing.md` once on their own PC: a real call is recorded, transcribed to "transcript ready", and summarized after pressing Generate.
+5. The README explains backend setup, and the CHANGELOG has a Phase 3 entry. The user has reviewed the phase.
+
+## Dependency diagram
+
+```
+ may start now                     blocked on the user's answers
+ ─────────────                     ─────────────────────────────
+ B1 skeleton                       T0 contract v1.0 (architect)
+  ├─ B2 config + settings file          │
+  ├─ B3 SQLite + folders + FTS5         │
+  ├─ B4 track writer + 16 kHz convert   │
+  ├─ B5 transcription logic             │
+  └─ B6 summary prompt + Claude call    │
+                                        ▼
+ B7 API foundation (T0, B1, B2) ── B8 settings + status API
+  └─ B9 events + jobs ─┬─ B10 devices + blocked mic + sound check
+                       ├─ B11 recording session (B3, B4, B10)
+                       ├─ B12 Whisper model download (B5)
+                       ├─ B13 transcription job (B3, B5, B12)
+                       └─ B14 summary job (B6, B13)
+ B15 meetings API (B3, B7) ── B16 export (B14, B15)
+ B17 crash recovery (B11, B13, B14)
+ B18 packaging readiness (B7, B11)
+                                        ▼
+ Q1 qa-tester ──▶ R1 code-reviewer ──▶ D1 docs-writer ──▶ user review
+```
+
+## Ground rules for every task
+
+- **Owner of all B tasks:** `backend-dev`. Only `backend-dev` edits `backend/`.
+- **Package:** `backend/tala/` (CLAUDE.md: the internal package name is `tala`). Tests in `backend/tests/`. The `tala-test-mocks` fixtures patch `tala.<module>.<name>`, not `backend.<module>`.
+- **Tests:** every task adds pytest tests that use the `tala-test-mocks` fakes (`FakePyAudio`, `FakeWhisperModel`, `FakeAnthropic`). No mic, no model download, no network, no `sleep`, nothing written outside `tmp_path`.
+- **Reuse, don't rewrite.** Copy the named prototype functions, then change only what the task says. Keep their comments that explain why.
+- **Naming:** "summary" in every name. The word "minutes" must not appear in `backend/` (a test greps for it).
+- **Tasks marked "may start now"** don't depend on Task 0. Everything else waits for contract v1.0. If v1.0 changes something an early task built, `backend-dev` adjusts it in the first later task that touches the module.
+- **New dependency:** `python-docx` (MIT, free, offline) for Word export. `av` (PyAV) is already installed by faster-whisper; declare it explicitly because B4 uses it directly. Nothing else.
+
+---
+
+## Task 0: apply the reviewed changes and finalize `docs/api-contract.md` to v1.0
+
+- **Status:** **done** 2026-11-28. Contract is v1.0; `docs/architecture.md` written. v1.0 has no `summary_language` (B2 drops it); B12's routes are `GET /settings/options` and `POST /models/whisper/{name}/download`.
+- **Owner:** `architect`. **Depends on:** the user's answers to the open questions: answered 2026-11-28 (import cut, summary always English, "Save to the meeting folder" writes docx + txt, Python 3.12–3.13).
+- **Files:** `docs/api-contract.md`, `docs/architecture.md` (new), `docs/api-contract-review.md` (status line).
+- **Does:** applies the 10 changes in `docs/api-contract-review.md`, plus these details found while planning:
+  - `POST /shutdown` (token required) so Electron can stop the backend cleanly, finishing any recording first;
+  - the meeting folder is **not** renamed when the title is edited (Windows locks open files);
+  - the count of action items left without owner or due date (the "Tala left them blank" note);
+  - `soundcheck` stops on its own after a timeout, so a closed screen can't keep the mic open;
+  - the `"made with"` fields (Whisper model, Claude model, summary time).
+- **Done when:** the contract says v1.0 with a change-log line; it has no "minutes" outside the change log; every screen state in `design-system/claude.md` maps to a status, error code or event; `docs/architecture.md` has components, data flow, folder layout and key decisions; both `frontend-dev` and `backend-dev` are told exactly what changed.
+
+---
+
+## Can start now (no contract dependency)
+
+### B1. Project skeleton
+- **Depends on:** none. **May start now.**
+- **Files:** `backend/pyproject.toml`, `backend/tala/__init__.py`, `backend/tests/conftest.py`, `backend/tests/fakes/{audio,whisper,claude}.py`, `backend/.gitignore`.
+- **Reuses:** `prototype/requirements.txt` for the dependency list.
+- **Does:** `requires-python = ">=3.12,<3.14"` (works on this PC's 3.13 and on 3.12; tightened if the user decides otherwise). Runtime deps: fastapi, uvicorn, pydantic, faster-whisper, av, anthropic, PyAudioWPatch, python-docx. `[dev]` extra: pytest, pytest-asyncio, httpx, ruff, pyright. pytest config in `pyproject.toml`. An autouse fixture blocks `socket.connect` so any accidental network call fails the test. `.gitignore`: venvs, `*.wav`, `.env`, model folders.
+- **Done when:** `pip install -e backend[dev]` works; `pytest` runs a smoke test plus a test that the three fakes import; `ruff check backend` and `pyright backend` are clean; a test that opens a socket fails with a clear message.
+- **Risks addressed:** Python 3.13 vs CLAUDE.md (range covers both), accidental network or hardware use in tests.
+
+### B2. Config, paths and the settings file
+- **Depends on:** B1. **May start now** (add or drop `summary_language` after T0).
+- **Files:** `backend/tala/config.py`, `backend/tests/test_config.py`.
+- **Reuses:** `DEFAULT_CONFIG` 42–66 (trimmed per review change 9), `load_config` 69–74, `output_root` 77–80.
+- **Does:** reads `TALA_SESSION_TOKEN`, `TALA_ALLOWED_ORIGIN`, `TALA_DATA_DIR` (default `%LOCALAPPDATA%\Tala`). Settings live in `<data dir>\settings.json`, written atomically (temp file, then replace). Default output folder `~/Documents/Meeting Notes`. `api_key_set()` returns `bool(os.environ.get("ANTHROPIC_API_KEY"))` and nothing else.
+- **Done when:** tests cover defaults on first run, a corrupt `settings.json` falls back to defaults without crashing, an interrupted write leaves the old file intact, an output folder that doesn't exist or can't be written is rejected, and `api_key_set()` follows `monkeypatch.setenv/delenv`. No test reads the real `%LOCALAPPDATA%`.
+- **Risks addressed:** missing API key reported as a state, settings corruption.
+
+### B3. SQLite storage, meeting folders and FTS5
+- **Depends on:** B1, B2. **May start now.**
+- **Files:** `backend/tala/storage.py`, `backend/tests/test_storage.py`.
+- **Reuses:** `safe_name` 83–86, `new_meeting_folder` 89–98.
+- **Does:** standard-library `sqlite3` at `<data dir>\tala.db`, WAL mode, schema version in `PRAGMA user_version`. Tables: meetings (with status, error JSON, talk time per track, model names, folder path), segments (meeting, track, start, end, text), and an FTS5 table over title, attendees, notes, summary and transcript. `safe_name` also handles Windows reserved names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`) and trailing spaces.
+- **Done when:** tests cover illegal characters, reserved names, trailing dots and spaces, the 60-character cap, empty title becomes "Meeting", a duplicate folder gets " (2)"; FTS5 is available in this Python's `sqlite3` (a test asserts it); search finds a word in each of the five fields; deleting a meeting removes its rows and its search entry.
+- **Risks addressed:** Windows path quirks, search without a server.
+
+### B4. Track writer and 16 kHz mono conversion
+- **Depends on:** B1. **May start now.**
+- **Files:** `backend/tala/audio_files.py`, `backend/tests/test_audio_files.py`.
+- **Reuses:** `TrackWriter` 105–178 unchanged in behaviour (wall-clock placement, `GAP_TOLERANCE_S`, silence padding at close, peak level and `read_level`).
+- **Does:** adds three things around it. (1) Disk full: an `OSError` with `ENOSPC` while writing marks the writer `disk_full`, stops accepting data and closes the file cleanly. (2) `convert_to_16k_mono(src, dst)` streams the native capture (for example 48 kHz stereo) through PyAV into a 16 kHz mono 16-bit WAV, then deletes the capture file. (3) `repair_wav_header(path)` rebuilds the RIFF and data sizes from the file size after a crash.
+- **Done when:** tests use the prototype's `now=` argument (no clock, no sleep) for silence padding, gap tolerance and padding at close; level peaks reset after reading; a synthetic 48 kHz stereo WAV in `tmp_path` converts to 16 kHz mono with the same length within 20 ms; a WAV with zeroed header sizes opens correctly after repair; a fake writer that raises `ENOSPC` sets `disk_full` and keeps what was written.
+- **Risks addressed:** file size (about 480 MB to about 80 MB per track for 42 minutes), WAV crash recovery, disk full.
+
+### B5. Transcription logic
+- **Depends on:** B1. **May start now.**
+- **Files:** `backend/tala/transcription.py`, `backend/tests/test_transcription.py`.
+- **Reuses:** `Segment` 351–356, `load_whisper` 362–392 (auto device, CUDA then CPU fallback, cache), `wav_has_sound` 395–409, `transcribe_track` 412–431, `remove_echo` 441–461, `merge_segments` 464–473, `fmt_time` 476–478, `format_transcript` 481–482.
+- **Does:** speakers are the keys `"me"` and `"others"`, never display names. `transcribe_track` reports a callback `(track, percent, words)`. `format_transcript` writes the fixed labels Me and Others. Talk time per track is the sum of segment lengths after echo removal and before merging. Echo removal is always on.
+- **Done when:** with `FakeWhisperModel`: mic segments become `me`, `computer.wav` segments become `others`, and the merge is in time order; echo lines are dropped; progress rises per track as the generator is consumed; `fail_after` raises and the partial result says which track and what percent; a silent track is skipped and makes no lines; renaming `your_name` doesn't change any speaker key; `WhisperModel` is never built unpatched.
+- **Risks addressed:** Whisper out of memory (where it stopped), speaker mix-ups on rename.
+
+### B6. Summary prompt and Claude call
+- **Depends on:** B1. **May start now** (recheck the error codes against v1.0).
+- **Files:** `backend/tala/summary.py`, `backend/tests/test_summary.py`.
+- **Reuses:** `SYSTEM_PROMPT` 489–513, `build_user_message` 516–528, `summarize` 531–551, `minutes_header` 554–568 (renamed `summary_header`).
+- **Does:** the first heading is `## Overview`; the other sections follow the meeting-summary screen. The prompt says the transcript's "Me" is `your_name` and "Others" may be several people. The no-invented-facts rules stay word for word. The client is built with a timeout of at least 120 s (use 180 s). SDK errors map to codes: timeout to `CLAUDE_TIMEOUT`, authentication to `API_KEY_INVALID`, connection to `NO_INTERNET`, everything else to `CLAUDE_API_ERROR`. A helper counts action-item rows with "Unassigned" or "Not stated".
+- **Done when:** with `FakeAnthropic`: the system prompt contains "Never invent names, dates, numbers or decisions" and starts its format with `## Overview`; the call's `messages` contain only text (no bytes); each SDK error maps to its code; no key in the env gives `API_KEY_MISSING` without building a client; the fake key never appears in `caplog.text` or the returned text; the header disclaimer says "summary".
+- **Risks addressed:** honest output, missing or invalid key, Claude timeout, offline.
+
+---
+
+## After Task 0 (contract v1.0)
+
+### B7. API foundation: app, errors, token, CORS, health
+- **Depends on:** T0, B1, B2.
+- **Files:** `backend/tala/api/app.py`, `backend/tala/api/errors.py`, `backend/tala/api/security.py`, `backend/tala/api/routes_health.py`, `backend/tests/test_api_foundation.py`.
+- **Does:** `create_app()` with the `/api/v1` prefix; one error shape for every error, including FastAPI's own 422 and unexpected 500s (details logged, never sent). Bearer token check on every route except `/health`; `?token=` accepted **only** on the audio route. CORS allows exactly `TALA_ALLOWED_ORIGIN`, never `*` and never `"null"`. Uvicorn's access log is off; our own request log never includes query strings.
+- **Done when:** tests: no token or a wrong token gives 401 in the contract shape; `/health` works without a token; `?token=` is refused on any other route; a preflight from another origin, or from `null`, gets no CORS allow header; a forced exception returns `INTERNAL_ERROR` without the traceback; a request with `?token=secret` leaves no `secret` in `caplog.text`.
+- **Risks addressed:** other programs or web pages calling `127.0.0.1`, token leaks in logs.
+
+### B8. Settings and status endpoints
+- **Depends on:** B7.
+- **Files:** `backend/tala/api/routes_settings.py`, `backend/tests/test_api_settings.py`.
+- **Does:** `GET` and `PATCH /settings` per v1.0, with `api_key_set` read-only; `GET /status` (key set, model ready, recording state, active job).
+- **Done when:** tests: `PATCH` with a bad model, an unwritable folder, or an unknown field returns `VALIDATION_ERROR` with `details.fields`; a valid `PATCH` persists across a new app instance; no response body contains the env key value; `api_key_set` follows the env.
+- **Risks addressed:** missing API key shown as the needs-API-key state.
+
+### B9. Event channel and job runner
+- **Depends on:** B7.
+- **Files:** `backend/tala/events.py`, `backend/tala/jobs.py`, `backend/tala/api/routes_events.py`, `backend/tala/api/routes_jobs.py`, `backend/tests/test_events_jobs.py`.
+- **Does:** SSE at `/events` with a `StreamingResponse` (no new dependency), `ping` every 15 s. A thread-safe publish that worker threads can call. Jobs are in memory, with one worker thread per job kind (`transcribe`, `summary`, `model_download`), so a summary never waits behind a long transcription. The meeting status in SQLite is the lasting record.
+- **Done when:** tests: a published event reaches a subscriber in order; a slow subscriber doesn't block publishers; the ping interval is injectable (no sleep in tests); two queued transcribe jobs run one after the other; a job that raises ends `failed` with a plain message and a `job.failed` event; `GET /jobs/{id}` and the running-jobs list match the contract.
+- **Risks addressed:** long transcription never blocks the API.
+
+### B10. Devices, blocked microphone and sound check
+- **Depends on:** B9, B4.
+- **Files:** `backend/tala/devices.py`, `backend/tala/api/routes_devices.py`, `backend/tests/test_devices.py`.
+- **Reuses:** `Recorder.find_devices` 193–210, `_try_open` 229–247, the device listing logic in `list_devices` 326–344.
+- **Does:** each source is `ok`, `not_found` or `blocked`. Blocked mic: read with `winreg` the `Value` under `...\CapabilityAccessManager\ConsentStore\microphone` (HKCU, its `NonPackaged` subkey, and HKLM); `Deny` at any of them means blocked. The sound check opens both devices, publishes levels only (no file, no buffer kept) and stops after the v1.0 timeout or on request.
+- **Done when:** tests with `FakePyAudio`: no loopback gives `not_found` for computer audio; a mocked registry `Deny` at each of the three places gives `blocked`; `open` raising `OSError` for the mic gives `blocked`; the sound check emits level events from `push()` and writes no file in `tmp_path`; it stops on its own when the injected clock passes the timeout; streams are closed after stop.
+- **Risks addressed:** blocked-mic detection, no loopback device, privacy of the sound check.
+
+### B11. Recording session
+- **Depends on:** B3, B4, B10.
+- **Files:** `backend/tala/recording.py`, `backend/tala/api/routes_recording.py`, `backend/tests/test_recording.py`.
+- **Reuses:** `Recorder` 181–323 (start, `_open`, stop), the consent check from `start_recording` 752–756.
+- **Does:** start refuses without `consent_confirmed: true`, when already recording, when no source is usable, and when free space is under the v1.0 threshold (`DISK_FULL`). It creates the meeting folder and row, captures `mic.capture.wav` and `computer.capture.wav`, and publishes levels about 10 times a second. Stop moves to `stopping`, converts both tracks to `mic.wav` and `computer.wav` (B4), then queues a **transcribe** job only. A disk-full writer stops the recording the same way, with the audio kept.
+- **Done when:** tests with `FakePyAudio`: no consent gives `CONSENT_REQUIRED` and opens no stream; a second start gives `ALREADY_RECORDING`; no loopback records the mic with a `NO_COMPUTER_AUDIO` warning; silent loopback stays in sync (padding); stop closes every stream and leaves only `mic.wav` and `computer.wav`; status goes `recording`, `stopping`, `transcribing`; `FakeAnthropic.messages.calls == []` after stop; a simulated `ENOSPC` ends the recording with `DISK_FULL` and keeps the audio.
+- **Risks addressed:** consent, disk full, file size, no computer audio.
+
+### B12. Whisper model download job
+- **Depends on:** B9, B5.
+- **Files:** `backend/tala/models.py`, `backend/tala/api/routes_models.py` (or the path v1.0 names), `backend/tests/test_models.py`.
+- **Reuses:** the download hidden in `load_whisper` 362–392, made explicit.
+- **Does:** models live in `<data dir>\models` (not the Hugging Face cache, so the packaged app finds them). Ready check with `local_files_only=True`. The download job reports percent by comparing the bytes in the target folder with the known model size. `MODEL_DOWNLOAD_FAILED` or `NO_INTERNET` on failure, with partial files removed. The transcription job calls the same "ensure model" step, so "Use base model" works when base isn't downloaded yet.
+- **Done when:** tests with a patched `download_model`: ready and not-ready states; progress events rise; a connection error gives `NO_INTERNET` and leaves no partial folder; a second request while downloading returns the same job.
+- **Risks addressed:** first-run model download, offline PCs.
+
+### B13. Transcription job
+- **Depends on:** B3, B5, B12.
+- **Files:** `backend/tala/pipeline_transcribe.py`, routes for retry per v1.0, `backend/tests/test_transcribe_job.py`.
+- **Reuses:** `transcribe_meeting` 588–629 (track list, silence check, echo removal, merge, errors).
+- **Does:** per-track progress and word counts as events; raw segments saved per track, so "Try again" skips a track already done with the same model; writes `transcript.txt`, segments, talk time and the search entry; ends in `transcript_ready`. Errors: `WHISPER_OUT_OF_MEMORY` (track and percent, from `MemoryError` or a CTranslate2 "out of memory" error), `SILENT_RECORDING`, `NO_SPEECH`. The audio is never deleted.
+- **Done when:** tests with `FakeWhisperModel`: a full run ends `transcript_ready` with Me and Others segments that have end times; `fail_after` on the computer track ends `transcription_failed` with `track: others` and the percent, and the mic result is kept; a retry transcribes only the failed track; no Claude call happens (`calls == []`); progress events arrive at least every 10%.
+- **Risks addressed:** long transcription, Whisper out of memory, summary only on request.
+
+### B14. Summary job
+- **Depends on:** B6, B13.
+- **Files:** `backend/tala/pipeline_summary.py`, routes per v1.0, `backend/tests/test_summary_job.py`.
+- **Reuses:** `summarize_meeting` 632–642.
+- **Does:** Generate and Regenerate summary on request only. Refused before queueing with `API_KEY_MISSING` or `MEETING_BUSY`, or when there is no transcript. `writing_summary` while running; writes `summary.md` (header plus body), the model and time; ends `done`. On failure the previous summary stays (status and fields per v1.0) and the reason is stored.
+- **Done when:** tests with `FakeAnthropic`: one request makes exactly one call with transcript text only; a timeout gives `summary_failed` with `CLAUDE_TIMEOUT` and the transcript is untouched; a failed regenerate keeps the old `summary.md` and text byte for byte; no key gives `API_KEY_MISSING` and no job; the key string appears in no response, event, log or file.
+- **Risks addressed:** summary only on click, Claude timeout, missing key, data kept after a failure.
+
+### B15. Meetings API
+- **Depends on:** B3, B7.
+- **Files:** `backend/tala/api/routes_meetings.py`, `backend/tests/test_api_meetings.py`.
+- **Does:** list (newest first, `q` through FTS5, no paging), get, edit details (title, attendees, notes; the folder isn't renamed), delete (refused with `MEETING_BUSY` while recording or a job runs; otherwise removes the folder, rows and search entry), transcript, and audio with `Range` (Starlette's `FileResponse`) and `?token=`.
+- **Done when:** tests seed the DB in `tmp_path`: search hits each field; edit updates search; delete removes the folder and everything else; delete during a running job is refused and removes nothing; a file locked by Windows gives a plain error, not a 500; a `Range` request returns 206 with the right bytes; unknown ids give `NOT_FOUND`.
+- **Risks addressed:** large files (range streaming), data loss on delete.
+
+### B16. Export
+- **Depends on:** B14, B15.
+- **Files:** `backend/tala/export.py`, the export route, `backend/tests/test_export.py`.
+- **Does:** Markdown (`summary.md` as is), plain text (summary without Markdown, then the transcript), Word (`python-docx`, built from the fixed summary sections: headings, bullets, the action-item table). "Save to the meeting folder" per the user's answer. **PDF is made by Electron** (`printToPDF`) in Phase 4/5: a frontend task, not here.
+- **Done when:** tests: each format downloads with a Windows-safe file name; the `.docx` opens with `python-docx` and has the Overview heading and the action-item table; the `.txt` has no `#`, `|` or `**`; exporting a meeting without a summary gives the v1.0 error.
+- **Risks addressed:** none new; keeps everything local.
+
+### B17. Crash recovery at start-up
+- **Depends on:** B11, B13, B14.
+- **Files:** `backend/tala/recovery.py`, `backend/tests/test_recovery.py`.
+- **Does:** at start-up, meetings in `recording` or `stopping` get their capture files repaired (B4) and converted, then become `transcription_failed` with `RECORDING_INTERRUPTED`; `transcribing` becomes `transcription_failed`; `writing_summary` goes back as a failed summary with the old summary kept. Nothing restarts on its own.
+- **Done when:** tests build each leftover state in `tmp_path` (including a capture WAV with zeroed header sizes) and check the resulting status, files and plain message; no job is queued; no Claude call.
+- **Risks addressed:** WAV crash recovery, no automatic summary.
+
+### B18. Packaging readiness (just enough for Phase 5)
+- **Depends on:** B7, B11.
+- **Files:** `backend/tala/__main__.py`, `backend/tests/test_main.py`.
+- **Does:** `python -m tala --port <n>` runs uvicorn on `127.0.0.1` only, with the access log off. Reads the token and origin from the environment and refuses to start without a token. `POST /shutdown` stops a running recording safely, then exits. When stdin closes (Electron died), it shuts down the same way. Phase 5: Electron picks the port, sets the variables, spawns the process, polls `/health`, and calls `/shutdown` on quit.
+- **Done when:** tests: the host is always `127.0.0.1` (a `--host` option doesn't exist); a missing token exits with a plain message; `/shutdown` during a fake recording leaves both WAV files closed and converted; `uvicorn tala.api.app:create_app --factory --host 127.0.0.1` also runs for development.
+- **Risks addressed:** orphaned backend, half-written files on quit.
+
+---
+
+## Gates
+
+### Q1. QA: automated suites and the manual checklist
+- **Owner:** `qa-tester`. **Depends on:** B1–B18.
+- **Files:** `backend/tests/test_contract_routes.py`, `docs/testing.md`.
+- **Done when:**
+  - a route test checks that every contract v1.0 path, method and status code exists (contract §6.4);
+  - rule tests exist and pass: consent, no Claude call before Generate, text only to Claude, key never leaked, audio and transcript kept after each failure, no "minutes" in `backend/`;
+  - the whole suite passes twice in random order with the network blocked;
+  - `docs/testing.md` has the manual Windows checklist: a real Teams or Zoom call with headphones and with speakers (echo removal); microphone access turned off in Windows; no output device and a headset switched mid-call; GPU and CPU; a one-hour recording (about 115 MB per track); killing the backend mid-recording, then restarting; a nearly full disk; Generate summary offline and without a key; recording while another meeting transcribes (listen for dropouts); "Use base model" after an out-of-memory failure.
+
+### R1. Review: privacy rules and contract check
+- **Owner:** `code-reviewer`. **Depends on:** Q1.
+- **Done when:** `tala-contract-check` reports "Contract OK" for `backend/` (the frontend side waits for Phase 4); the privacy review confirms: binds to `127.0.0.1` only, no CORS wildcard or `null`, the key only read from the env and never logged, returned or written, `?token=` never logged, no audio sent anywhere, Claude called only from the summary route, consent enforced; every blocker fixed by `backend-dev` and re-checked.
+
+### D1. Docs: README and CHANGELOG
+- **Owner:** `docs-writer`. **Depends on:** R1.
+- **Files:** `README.md` (backend section), `CHANGELOG.md`.
+- **Done when:** a new reader can follow the README to create the venv, install, set `ANTHROPIC_API_KEY` and `TALA_SESSION_TOKEN`, run the backend and run the tests; the CHANGELOG has a Phase 3 entry; wording follows `tala-ui-copy` ("summary", never "minutes").
+
+## Risks this plan carries
+
+| Risk | Where it's handled |
+|---|---|
+| Blocked microphone not detected (policy, driver silence) | B10 registry check; Q1 manual check |
+| WAV header lost in a crash | B4 repair, B17 recovery |
+| 480 MB per track per 42 min at native rate | B4 conversion, B11 `stopping` |
+| Long CPU transcription | B9 separate workers, B13 progress, retry skips done tracks |
+| Whisper out of memory | B13 error with track and percent; B12 makes "Use base model" work |
+| Missing or invalid key, offline, timeout | B6 mapping, B14 job, B8 status |
+| Recording while transcribing (CPU contention) | Q1 manual check; revisit only if dropouts are heard |
+| Token or key in logs | B7, B6, R1 |
+| Consent | B11 test, R1 |

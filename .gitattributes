@@ -1,0 +1,3 @@
+# pen.dev design files: keep the bytes exactly as pen.dev wrote them
+*.pen -text
+*.png binary

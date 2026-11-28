@@ -1,0 +1,32 @@
+# Dependencies and environments
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.egg-info/
+
+# Tool caches, build output and scratch files
+.pytest_cache/
+.ruff_cache/
+.taste-skill/
+dist/
+out/
+build/
+release/
+
+# Secrets (the Claude API key comes from ANTHROPIC_API_KEY, never a file in the repo)
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# Recordings, meeting data and Whisper models stay on the user's PC
+*.wav
+*.mp3
+*.m4a
+*.flac
+*.ogg
+*.db
+*.sqlite
+*.sqlite3
+models/

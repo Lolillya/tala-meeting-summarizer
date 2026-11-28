@@ -1,0 +1,264 @@
+/*
+ * Tala design tokens. GENERATED from design-system/tokens.json: do not edit by hand.
+ * Change tokens.json, then run: node design-system/scripts/build-tokens.mjs
+ * Names: "color/bg/app" -> --color-bg-app. Colours are HSL.
+ * Light values on :root, dark values on [data-theme="dark"] (set it on <html>).
+ */
+
+:root {
+  /* Colour */
+  --color-bg-app: hsl(40 10% 97.6%);
+  --color-bg-surface: hsl(0 0% 100%);
+  --color-bg-surface-raised: hsl(0 0% 100%);
+  --color-bg-subtle: hsl(40 9% 95.1%);
+  --color-bg-hover: hsl(40 8% 93%);
+  --color-bg-pressed: hsl(40 8% 89%);
+  --color-bg-scrim: hsl(60 3.7% 10.6% / 0.45);
+  --color-text-primary: hsl(60 3.7% 10.6%);
+  --color-text-secondary: hsl(42.9 4.3% 32%);
+  --color-text-muted: hsl(40 4.3% 41.4%);
+  --color-text-on-accent: hsl(0 0% 100%);
+  --color-text-disabled: hsl(42 5.5% 64.3%);
+  --color-text-on-primary: hsl(0 0% 100%);
+  --color-border-default: hsl(40 8% 88.2%);
+  --color-border-subtle: hsl(40 10% 93.8%);
+  --color-border-strong: hsl(40 7% 79.4%);
+  --color-border-input: hsl(43.6 4.7% 53.9%);
+  --color-border-focus: hsl(234.6 61.5% 57.3%);
+  --color-primary-default: hsl(60 3.7% 10.6%);
+  --color-primary-hover: hsl(60 4.1% 19.2%);
+  --color-primary-pressed: hsl(50 4.5% 25.9%);
+  --color-accent-default: hsl(234.6 61.5% 57.3%);
+  --color-accent-hover: hsl(234 52.2% 51.6%);
+  --color-accent-pressed: hsl(234.9 51.3% 45.1%);
+  --color-accent-subtle-bg: hsl(231.4 70% 96.1%);
+  --color-accent-text: hsl(234.6 51.5% 46.9%);
+  --color-record-default: hsl(357.7 65.5% 53.3%);
+  --color-record-hover: hsl(357.6 61.7% 47.1%);
+  --color-record-subtle-bg: hsl(0 80% 96.1%);
+  --color-record-text: hsl(358.1 66.1% 46.3%);
+  --color-success-default: hsl(143.8 54.1% 40.2%);
+  --color-success-subtle-bg: hsl(140 40% 94.1%);
+  --color-success-text: hsl(143.7 59.5% 30%);
+  --color-warning-default: hsl(36.4 93.7% 37.3%);
+  --color-warning-subtle-bg: hsl(39.2 86.7% 94.1%);
+  --color-warning-text: hsl(35.8 100% 29.6%);
+  --color-danger-default: hsl(346 72% 42%);
+  --color-danger-hover: hsl(346 72% 37%);
+  --color-danger-pressed: hsl(346 72% 32%);
+  --color-danger-subtle-bg: hsl(346 80% 96%);
+  --color-danger-text: hsl(346 78% 36%);
+  --color-info-default: hsl(206.9 61% 47.3%);
+  --color-info-subtle-bg: hsl(205 75% 91%);
+  --color-info-text: hsl(206.9 67.2% 37.1%);
+  --color-speaker-me: hsl(178 75% 25%);
+  --color-speaker-others: hsl(329.4 40.8% 49%);
+
+  /* Fonts */
+  --font-ui: "Inter";
+  --font-mono: "JetBrains Mono";
+  --font-ui-stack: Inter, "Segoe UI", system-ui, sans-serif;
+  --font-mono-stack: "JetBrains Mono", Consolas, ui-monospace, monospace;
+
+  /* Type */
+  --type-display-family: var(--font-mono-stack);
+  --type-display-size: 40px;
+  --type-display-line-height: 1.1;
+  --type-display-weight: 500;
+  --type-display-letter-spacing: -0.5px;
+  --type-h1-family: var(--font-ui-stack);
+  --type-h1-size: 24px;
+  --type-h1-line-height: 1.3;
+  --type-h1-weight: 600;
+  --type-h1-letter-spacing: -0.2px;
+  --type-h2-family: var(--font-ui-stack);
+  --type-h2-size: 18px;
+  --type-h2-line-height: 1.35;
+  --type-h2-weight: 600;
+  --type-h2-letter-spacing: -0.1px;
+  --type-h3-family: var(--font-ui-stack);
+  --type-h3-size: 16px;
+  --type-h3-line-height: 1.4;
+  --type-h3-weight: 600;
+  --type-h3-letter-spacing: 0;
+  --type-body-lg-family: var(--font-ui-stack);
+  --type-body-lg-size: 16px;
+  --type-body-lg-line-height: 1.6;
+  --type-body-lg-weight: 400;
+  --type-body-lg-letter-spacing: 0;
+  --type-body-family: var(--font-ui-stack);
+  --type-body-size: 14px;
+  --type-body-line-height: 1.5;
+  --type-body-weight: 400;
+  --type-body-letter-spacing: 0;
+  --type-body-sm-family: var(--font-ui-stack);
+  --type-body-sm-size: 13px;
+  --type-body-sm-line-height: 1.45;
+  --type-body-sm-weight: 400;
+  --type-body-sm-letter-spacing: 0;
+  --type-caption-family: var(--font-ui-stack);
+  --type-caption-size: 12px;
+  --type-caption-line-height: 1.4;
+  --type-caption-weight: 400;
+  --type-caption-letter-spacing: 0;
+  --type-label-family: var(--font-ui-stack);
+  --type-label-size: 14px;
+  --type-label-line-height: 1.3;
+  --type-label-weight: 500;
+  --type-label-letter-spacing: 0;
+  --type-mono-family: var(--font-mono-stack);
+  --type-mono-size: 13px;
+  --type-mono-line-height: 1.4;
+  --type-mono-weight: 400;
+  --type-mono-letter-spacing: 0;
+
+  /* Space */
+  --space-0: 0;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Radius */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-full: 9999px;
+
+  /* Elevation */
+  --shadow-sm-color: hsl(40 10% 8% / 0.06);
+  --shadow-sm-y: 1px;
+  --shadow-sm-blur: 3px;
+  --shadow-md-color: hsl(40 10% 8% / 0.08);
+  --shadow-md-y: 4px;
+  --shadow-md-blur: 12px;
+  --shadow-lg-color: hsl(40 10% 8% / 0.12);
+  --shadow-lg-y: 16px;
+  --shadow-lg-blur: 40px;
+  --shadow-sm: 0 var(--shadow-sm-y) var(--shadow-sm-blur) var(--shadow-sm-color);
+  --shadow-md: 0 var(--shadow-md-y) var(--shadow-md-blur) var(--shadow-md-color);
+  --shadow-lg: 0 var(--shadow-lg-y) var(--shadow-lg-blur) var(--shadow-lg-color);
+
+  /* Size */
+  --size-control-md: 32px;
+  --size-control-lg: 40px;
+  --size-icon-sm: 16px;
+  --size-icon-md: 20px;
+  --size-icon-lg: 24px;
+
+  /* Focus */
+  --focus-width: 2px;
+  --focus-offset: 2px;
+
+  /* Motion */
+  --motion-duration-fast: 100ms;
+  --motion-duration-base: 200ms;
+  --motion-duration-slow: 300ms;
+  --motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
+  --motion-easing-enter: cubic-bezier(0, 0, 0, 1);
+  --motion-easing-exit: cubic-bezier(0.4, 0, 1, 1);
+}
+
+[data-theme="dark"] {
+  --color-bg-app: hsl(60 2.6% 7.6%);
+  --color-bg-surface: hsl(60 3.7% 10.6%);
+  --color-bg-surface-raised: hsl(60 2.9% 13.7%);
+  --color-bg-subtle: hsl(60 3.2% 12.2%);
+  --color-bg-hover: hsl(60 3.7% 15.9%);
+  --color-bg-pressed: hsl(60 4.1% 19.2%);
+  --color-bg-scrim: hsl(0 0% 0% / 0.6);
+  --color-text-primary: hsl(50 18.7% 93.7%);
+  --color-text-secondary: hsl(48 6.7% 70.6%);
+  --color-text-muted: hsl(43.6 5.2% 58.2%);
+  --color-text-on-accent: hsl(60 2.6% 7.6%);
+  --color-text-disabled: hsl(45 4.4% 35.7%);
+  --color-text-on-primary: hsl(60 2.6% 7.6%);
+  --color-border-default: hsl(60 4.4% 17.6%);
+  --color-border-subtle: hsl(60 3.5% 14.5%);
+  --color-border-strong: hsl(50 4.5% 25.9%);
+  --color-border-input: hsl(46.7 4.3% 41.4%);
+  --color-border-focus: hsl(234.6 76.9% 74.5%);
+  --color-primary-default: hsl(50 18.7% 93.7%);
+  --color-primary-hover: hsl(46.7 10.8% 83.7%);
+  --color-primary-pressed: hsl(48 7.8% 74.9%);
+  --color-accent-default: hsl(234.7 77% 71%);
+  --color-accent-hover: hsl(234.6 76.9% 74.5%);
+  --color-accent-pressed: hsl(234.9 65.4% 64.9%);
+  --color-accent-subtle-bg: hsl(235.7 28.6% 19.2%);
+  --color-accent-text: hsl(234.9 80.4% 80%);
+  --color-record-default: hsl(358 83.5% 64.3%);
+  --color-record-hover: hsl(358.2 85% 68.6%);
+  --color-record-subtle-bg: hsl(358 34.9% 16.9%);
+  --color-record-text: hsl(358.4 100% 77.3%);
+  --color-success-default: hsl(142.9 50.2% 48%);
+  --color-success-subtle-bg: hsl(142.1 30.2% 12.4%);
+  --color-success-text: hsl(143.9 51.6% 62.7%);
+  --color-warning-default: hsl(35.5 79.8% 57.3%);
+  --color-warning-subtle-bg: hsl(35.6 40.3% 13.1%);
+  --color-warning-text: hsl(36 83.9% 68.4%);
+  --color-danger-default: hsl(346 60% 58%);
+  --color-danger-hover: hsl(346 60% 63%);
+  --color-danger-pressed: hsl(346 60% 68%);
+  --color-danger-subtle-bg: hsl(346 40% 15%);
+  --color-danger-text: hsl(346 75% 84%);
+  --color-info-default: hsl(208 70.5% 58.8%);
+  --color-info-subtle-bg: hsl(205 60% 16%);
+  --color-info-text: hsl(207.8 78.6% 72.5%);
+  --color-speaker-me: hsl(174 55% 58%);
+  --color-speaker-others: hsl(330.3 66.4% 73.1%);
+  --shadow-sm-color: hsl(0 0% 0% / 0.4);
+  --shadow-md-color: hsl(0 0% 0% / 0.55);
+  --shadow-lg-color: hsl(0 0% 0% / 0.65);
+}
+
+/*
+ * shadcn/ui aliases. shadcn's --accent is the hover surface, NOT Tala's brand indigo
+ * (use --color-accent-* for that). Declared on both selectors so dark mode follows.
+ * Tailwind v4 (globals.css):
+ *   @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+ *   @theme inline { --color-background: var(--background); ... --radius-md: var(--radius); }
+ * Focus: outline: var(--focus-width) solid var(--color-border-focus); outline-offset: var(--focus-offset);
+ */
+:root,
+[data-theme="dark"] {
+  --background: var(--color-bg-app);
+  --foreground: var(--color-text-primary);
+  --card: var(--color-bg-surface);
+  --card-foreground: var(--color-text-primary);
+  --popover: var(--color-bg-surface-raised);
+  --popover-foreground: var(--color-text-primary);
+  --primary: var(--color-primary-default);
+  --primary-foreground: var(--color-text-on-primary);
+  --secondary: var(--color-bg-subtle);
+  --secondary-foreground: var(--color-text-primary);
+  --muted: var(--color-bg-subtle);
+  --muted-foreground: var(--color-text-muted);
+  --accent: var(--color-bg-hover);
+  --accent-foreground: var(--color-text-primary);
+  --destructive: var(--color-danger-default);
+  --destructive-foreground: var(--color-text-on-accent);
+  --border: var(--color-border-default);
+  --input: var(--color-border-input);
+  --ring: var(--color-border-focus);
+  --chart-1: var(--color-accent-default);
+  --chart-2: var(--color-speaker-me);
+  --chart-3: var(--color-speaker-others);
+  --chart-4: var(--color-success-default);
+  --chart-5: var(--color-warning-default);
+  --sidebar: var(--color-bg-app);
+  --sidebar-foreground: var(--color-text-secondary);
+  --sidebar-primary: var(--color-primary-default);
+  --sidebar-primary-foreground: var(--color-text-on-primary);
+  --sidebar-accent: var(--color-bg-pressed);
+  --sidebar-accent-foreground: var(--color-text-primary);
+  --sidebar-border: var(--color-border-default);
+  --sidebar-ring: var(--color-border-focus);
+  --radius: var(--radius-md);
+}
