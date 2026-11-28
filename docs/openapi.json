@@ -413,6 +413,69 @@
           }
         }
       }
+    },
+    "/api/v1/meetings/{meeting_id}/transcribe": {
+      "post": {
+        "summary": "Transcribe Again",
+        "description": "Allowed only in `transcription_failed` (or a stale `stopping`/`transcribing` row).",
+        "operationId": "transcribe_again_api_v1_meetings__meeting_id__transcribe_post",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Meeting Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TranscribeRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStarted"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "description": "MEETING_BUSY or INVALID_STATE (details.status)"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -800,6 +863,19 @@
           "items"
         ],
         "title": "JobList"
+      },
+      "JobStarted": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "title": "Job Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_id"
+        ],
+        "title": "JobStarted"
       },
       "LanguageOption": {
         "properties": {
@@ -1191,6 +1267,24 @@
           "percent"
         ],
         "title": "TrackProgress"
+      },
+      "TranscribeRequest": {
+        "properties": {
+          "whisper_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Whisper Model"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "TranscribeRequest"
       },
       "ValidationError": {
         "properties": {

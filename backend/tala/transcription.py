@@ -222,7 +222,8 @@ def transcribe_track(
         # The segments are a lazy generator: the work happens while we consume it.
         total = max(getattr(info, "duration", 0) or 0, 1)
         for s in segments:
-            text = s.text.strip()
+            # a lone surrogate can't be saved as UTF-8: swap it for a replacement character
+            text = s.text.strip().encode("utf-8", "replace").decode("utf-8")
             if text:
                 out.append(RawSegment(float(s.start), float(s.end), text))
                 words += count_words(text)

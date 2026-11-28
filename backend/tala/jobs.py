@@ -18,9 +18,12 @@ Hooks for B11-B14:
 - `ctx.cancelled` turns true on shutdown; long jobs should check it between steps.
   CANCELLATION RULE: when `ctx.cancelled` is true, `work` must stop and raise
   `JobError("TRANSCRIPTION_INTERRUPTED" | "SUMMARY_INTERRUPTED", plain message)` so `on_failed`
-  can write the failed status. Returning normally after a cancel is a bug: the runner then ends
+  can write the failed status. Returning None after a cancel is a bug: the runner then ends
   the job as failed with that kind's *_INTERRUPTED code (MODEL_DOWNLOAD_FAILED for a download)
-  and runs `on_failed` anyway.
+  and runs `on_failed` anyway. Returning a status means the work finished its writes, so the
+  job is done.
+- When a done job has a meeting and returned a status, the runner publishes
+  `meeting.updated {meeting_id, status}` (after the job is marked done, before `job.done`).
 - `submit(..., meeting_id=..., unless_busy=True)` raises `MeetingBusy` (the API maps it to
   MEETING_BUSY) when that meeting already has a queued or running job. The check and the
   queueing happen under one lock, so two racing submits give exactly one job.
@@ -307,7 +310,7 @@ class JobRunner:
         except BaseException as e:  # noqa: BLE001  SystemExit too: a job always ends failed
             self._fail(job_id, on_failed, self._error_for(e, job_id, running.kind))
             return
-        if ctx.cancelled:  # broke the cancellation rule: fail it the way a correct job would
+        if ctx.cancelled and status is None:  # a returned status means its writes finished
             code, message = _INTERRUPTED[running.kind]
             self._fail(job_id, on_failed, JobErrorInfo(code=code, message=message))
         else:
@@ -333,6 +336,8 @@ class JobRunner:
                 patch["percent"] = 100
             done = job.model_copy(update=patch)
             self._jobs[job_id] = done
+        if done.meeting_id and status:  # after the job is done, so the meeting is no longer busy
+            self._hub.publish("meeting.updated", {"meeting_id": done.meeting_id, "status": status})
         self._hub.publish(
             "job.done",
             {"job_id": done.id, "kind": done.kind, "meeting_id": done.meeting_id, "status": status},

@@ -175,6 +175,7 @@
 - **Risks addressed:** first-run model download, offline PCs.
 
 ### B13. Transcription job
+- **Status:** done 2026-11-29 (1212 tests total). `make_transcribe_work(meeting_id, whisper_model, settings)`; route `POST /meetings/{id}/transcribe` (clears `error`; publishes `meeting.updated(transcribing)` before `submit`; on `MeetingBusy` writes nothing). Runner change (applies to B14): `JobRunner._finish` publishes `meeting.updated {meeting_id, status}` itself after marking done, so work functions must not publish it; a cancel only fails a job whose work returned `None`. Whisper text is sanitised (lone surrogates → `?`). A missing track file fails the whole job with a plain message (no partial transcripts).
 - **Depends on:** B3, B5, B12.
 - **Files:** `backend/tala/pipeline_transcribe.py`, routes for retry per v1.0, `backend/tests/test_transcribe_job.py`.
 - **Reuses:** `transcribe_meeting` 588–629 (track list, silence check, echo removal, merge, errors).

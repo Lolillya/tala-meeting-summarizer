@@ -13,7 +13,7 @@ from tala import storage
 from tala.api.app import shutdown_all
 from tala.audio_files import TrackWriter
 from tala.events import EventHub
-from tala.jobs import Job, JobError, JobErrorInfo, JobRunner
+from tala.jobs import Job, JobErrorInfo, JobRunner
 from tala.recording import Recorder
 
 
@@ -58,15 +58,6 @@ def test_finish_captures_does_every_track_then_raises_the_first_error(
         pt.finish_captures(tmp_path)
     assert e.value.errno == errno.ENOSPC
     assert sorted(p.name for p in tmp_path.iterdir()) == ["computer.wav", "mic.capture.wav"]
-
-
-def test_the_default_work_fails_plainly() -> None:
-    with pytest.raises(JobError) as e:
-        pt.make_transcribe_work("mtg_1")(cast(Any, None))
-    assert (e.value.code, e.value.message) == (
-        "TRANSCRIPTION_ERROR",
-        "Transcription isn't available yet.",
-    )
 
 
 def test_the_default_failure_hook_marks_the_meeting(tmp_path: Path) -> None:

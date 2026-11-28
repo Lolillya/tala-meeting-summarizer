@@ -21,6 +21,7 @@ from tala.api import (
     routes_models,
     routes_recording,
     routes_settings,
+    routes_transcribe,
 )
 from tala.api.errors import install_error_handlers
 from tala.api.middleware import AuthMiddleware, CatchAllMiddleware
@@ -38,6 +39,7 @@ ROUTERS: tuple[APIRouter, ...] = (
     routes_devices.router,
     routes_recording.router,
     routes_models.router,
+    routes_transcribe.router,
 )
 # "localhost" is for the dev uvicorn command; Electron uses 127.0.0.1.
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
@@ -90,7 +92,7 @@ def create_app(
     recorder = recorder or Recorder(
         hub.publish,
         runner,
-        transcribe_work_factory=make_transcribe_work,  # B13 replaces these two
+        transcribe_work_factory=make_transcribe_work,
         transcribe_on_failed=on_transcribe_failed,
     )
 

@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from tala import config, devices, pipeline_transcribe, recording, storage
 from tala.api.app import create_app
 from tala.events import EventHub
-from tala.jobs import Job, JobError, JobErrorInfo, JobRunner
+from tala.jobs import Job, JobErrorInfo, JobRunner
 from tala.recording import Recorder, RecordingError
 from tests.fakes import audio
 from tests.fakes.claude import FakeAnthropic
@@ -572,21 +572,16 @@ def test_a_shut_down_runner_leaves_the_meeting_for_recovery(rig: Rig) -> None:
     assert not devices.recording_claimed()
 
 
-def test_default_transcribe_seam_fails_plainly_and_marks_the_meeting(rig: Rig) -> None:
+def test_default_transcribe_seam_is_the_real_job_and_marks_the_meeting(rig: Rig) -> None:
     started = rig.start()
     rig.rec.stop()
     [call] = rig.runner.calls
-    with pytest.raises(JobError) as e:
-        call["work"](None)
-    assert (e.value.code, e.value.message) == (
-        "TRANSCRIPTION_ERROR",
-        "Transcription isn't available yet.",
-    )
+    assert callable(call["work"])  # the real transcription job (B13), queued but not run here
     job = cast(Job, types.SimpleNamespace(meeting_id=started.meeting_id))
-    call["on_failed"](job, JobErrorInfo(code=e.value.code, message=e.value.message))
+    call["on_failed"](job, JobErrorInfo(code="NO_SPEECH", message="none"))
     m = storage.get_meeting(started.meeting_id)
     assert m is not None and m.status == "transcription_failed"
-    assert m.error is not None and m.error["code"] == "TRANSCRIPTION_ERROR"
+    assert m.error is not None and m.error["code"] == "NO_SPEECH"
 
 
 def test_b13_can_plug_in_its_own_work(rig: Rig) -> None:

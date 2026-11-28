@@ -94,7 +94,7 @@ Jobs run in the background, so these never come back as an HTTP status. They app
 | `NO_SPEECH`                 | `transcribe`                   | `transcription_failed`       | `{}`                                   | There is sound but Whisper found no speech                                                   |
 | `DISK_FULL`                 | `transcribe`                   | `transcription_failed`       | `{ "free_bytes" }`                     | The disk filled while saving or converting the audio. The capture files are kept.            |
 | `RECORDING_INTERRUPTED`     | (start-up recovery)            | `transcription_failed`       | `{ "recorded_s" }`                     | Tala or Windows closed during a recording. The audio up to that point is saved.              |
-| `TRANSCRIPTION_INTERRUPTED` | (start-up recovery)            | `transcription_failed`       | `{ "track", "percent" }`               | Tala closed while transcribing                                                               |
+| `TRANSCRIPTION_INTERRUPTED` | `transcribe`, start-up recovery | `transcription_failed`       | `{ "track", "percent" }`               | Tala closed while transcribing                                                               |
 | `MODEL_DOWNLOAD_FAILED`     | `model_download`, `transcribe` | unchanged / `transcription_failed` | `{ "whisper_model" }`            | The Whisper model couldn't be downloaded. Partial files are removed.                         |
 | `NO_INTERNET`               | `model_download`, `transcribe`, `summary` | unchanged / `transcription_failed` / `summary_failed` | `{}` | No connection to the model download or to Claude                          |
 | `CLAUDE_TIMEOUT`            | `summary`                      | `summary_failed`             | `{ "timeout_s": 180 }`                 | Claude didn't answer within the timeout (180 s)                                              |
@@ -252,7 +252,7 @@ Warnings aren't errors: the request succeeds, and they appear in a `warnings` li
     { "track": "others", "state": "running", "percent": 60, "words": null }
   ],
   "whisper_model": "small",
-  "message": "Transcribing computer audio… 60%",
+  "message": null,
   "error": null,
   "created_at": "2026-11-28T07:01:00Z",
   "started_at": "2026-11-28T07:01:02Z",
@@ -270,6 +270,7 @@ Warnings aren't errors: the request succeeds, and they appear in a `warnings` li
 - `percent`: 0–100 for the **whole job**, or `null` when unknown.
 - `tracks`: per-track progress for `transcribe` jobs (fields as in `TrackInfo`), `null` for other kinds and while queued.
 - `whisper_model`: the model for `transcribe` and `model_download` jobs, otherwise `null`.
+- `message`: optional backend text, usually `null`; the frontend builds the progress line ("Transcribing computer audio… 60%") from `stage`, `tracks` and `percent` with `tala-ui-copy`.
 - `error`: `null` or `{ "code", "message", "details" }` from the job-error table.
 - One worker per kind: a `summary` job never waits behind a long transcription, and two `transcribe` jobs run one after the other.
 
@@ -413,7 +414,7 @@ Only one recording can run at a time.
 
 **Audio.** `NOT_FOUND` when the track wasn't recorded or the file is gone. Not available while `recording` or `stopping`.
 
-**Transcribe (Try again).** Allowed only in `transcription_failed` (otherwise `MEETING_BUSY` or `INVALID_STATE`). Without `whisper_model`, it uses the current setting and skips a track already transcribed with that model and language, unless that track ended with 0 words (No speech › Try again must transcribe it again). `whisper_model` is a **one-off** for this meeting (Use base model): it does not change Settings, and every track is transcribed again with it. The model is downloaded first if needed.
+**Transcribe (Try again).** Allowed in `transcription_failed`, and for a stale `stopping` or `transcribing` meeting that has no live recording and no active job (otherwise `MEETING_BUSY` or `INVALID_STATE`). It clears the meeting's `error`. Without `whisper_model`, it uses the current setting and skips a track already transcribed with that model and language, unless that track ended with 0 words (No speech › Try again must transcribe it again). `whisper_model` is a **one-off** for this meeting (Use base model): it does not change Settings, and every track is transcribed again with it. The model is downloaded first if needed.
 
 **Summary.** Allowed in `transcript_ready`, `summary_failed` and `done` (Regenerate). Checked before a job is created: `API_KEY_MISSING`, `MEETING_BUSY`, `INVALID_STATE`. Each request makes exactly one Claude call with the transcript text and the meeting's details. On success, `summary.md` is replaced; on failure, the previous summary and `summary.md` stay byte for byte.
 
