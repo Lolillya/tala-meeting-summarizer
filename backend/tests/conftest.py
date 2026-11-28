@@ -96,6 +96,33 @@ def _isolated_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         monkeypatch.setenv(name, str(tmp_path / sub))
 
 
+class RealHardwareTouched(BaseException):
+    """BaseException on purpose: `except Exception` in the app cannot swallow it."""
+
+
+@pytest.fixture(autouse=True)
+def _no_real_hardware(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Real PyAudio, or the real microphone consent key, fails loudly. `fake_audio` and the
+    registry fixture override it. Other registry reads (httpx's proxy lookup reads Internet
+    Settings) pass through to the real winreg: only the consent key is guarded."""
+
+    def real_pyaudio(*a: Any, **k: Any) -> Any:
+        raise RealHardwareTouched("real PyAudio constructed in a test: use fake_audio")
+
+    monkeypatch.setattr("pyaudiowpatch.PyAudio", real_pyaudio)
+    if sys.platform == "win32":
+        import winreg
+
+        real_open_key = winreg.OpenKey
+
+        def open_key(key: Any, sub_key: Any, *a: Any, **k: Any) -> Any:
+            if "CapabilityAccessManager" in str(sub_key):
+                raise RealHardwareTouched("real registry read in a test: use the registry fixture")
+            return real_open_key(key, sub_key, *a, **k)
+
+        monkeypatch.setattr(winreg, "OpenKey", open_key)
+
+
 @pytest.fixture
 def fake_audio(monkeypatch: pytest.MonkeyPatch) -> audio.FakePyAudio:
     pa = audio.FakePyAudio()

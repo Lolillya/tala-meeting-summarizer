@@ -1,12 +1,15 @@
 """What is running right now, for `GET /status`.
 
-Seam for later tasks: B11 (recording) and B10 (sound check) replace these two functions.
+Seam for B11: it replaces `recording_active` (for now it reads the devices claim flag).
+The sound check state lives in `tala.devices`.
 """
+
+from tala import devices
 
 
 def recording_active() -> bool:
-    return False
+    return devices.recording_claimed()
 
 
 def soundcheck_active() -> bool:
-    return False
+    return devices.soundcheck_active()

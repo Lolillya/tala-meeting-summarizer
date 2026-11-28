@@ -355,7 +355,7 @@ Models live in `%LOCALAPPDATA%\Tala\models`. Progress comes as `job.progress` wi
 | Method | Path          | Body | Response                                                                                                              |
 | ------ | ------------- | ---- | --------------------------------------------------------------------------------------------------------------------- |
 | GET    | `/devices`    | none | `200 Devices` (below). Checks the Windows default devices each time it's called (Try again calls it again).           |
-| POST   | `/soundcheck` | none | `200 { "devices": Devices, "expires_at": "...", "timeout_s": 60 }`. Starts the sound check, or extends it if running. |
+| POST   | `/soundcheck` | none | `200 { "devices": Devices, "expires_at": "...", "timeout_s": 60 }`. Starts the sound check, or extends it if running. Refused with `409 ALREADY_RECORDING` during a recording, and with `409 MICROPHONE_BLOCKED` or `409 NO_AUDIO_DEVICE` (with `details.devices`) when no device opens. |
 | DELETE | `/soundcheck` | none | `204`. Stops it. Safe to call when it isn't running.                                                                  |
 
 ```json
@@ -366,7 +366,7 @@ Models live in `%LOCALAPPDATA%\Tala\models`. Progress comes as `job.progress` wi
 ```
 
 - `state`: `"ok"`, `"not_found"` or `"blocked"` (`blocked` is only for the microphone). `name` is the device name, or `null` when unknown.
-- **Blocked microphone** means the Windows privacy setting (`CapabilityAccessManager\ConsentStore\microphone`, `Value` = `Deny`) at the user, desktop-apps or machine level, or opening the mic fails with an access error.
+- **Blocked microphone** means the Windows privacy setting (`CapabilityAccessManager\ConsentStore\microphone`, `Value` = `Deny`) at the user, desktop-apps or machine level, or opening the mic fails with PortAudio's host error (`errno -9999`, how WASAPI access denied surfaces). Any other error opening the mic (bad sample rate, device unavailable) is `not_found`, so the recording still keeps computer audio. `GET /devices` re-reads the Windows defaults even while a sound check runs.
 - **Sound check:** opens both devices and publishes `audio.levels` with `source: "soundcheck"`. It **writes no file and keeps no audio**. It stops on its own `timeout_s` (60 s) after the last `POST /soundcheck`; the frontend repeats `POST /soundcheck` about every 30 s while the Record screen is visible, and calls `DELETE` when it leaves. It also stops when a recording starts. Each stop sends `soundcheck.stopped`.
 
 ### Recording

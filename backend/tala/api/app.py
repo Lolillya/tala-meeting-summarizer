@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from tala import config
-from tala.api import routes_events, routes_health, routes_jobs, routes_settings
+from tala.api import routes_devices, routes_events, routes_health, routes_jobs, routes_settings
 from tala.api.errors import install_error_handlers
 from tala.api.middleware import AuthMiddleware, CatchAllMiddleware
 from tala.events import EventHub
@@ -25,6 +25,7 @@ ROUTERS: tuple[APIRouter, ...] = (
     routes_settings.router,
     routes_events.router,
     routes_jobs.router,
+    routes_devices.router,
 )
 # "localhost" is for the dev uvicorn command; Electron uses 127.0.0.1.
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]

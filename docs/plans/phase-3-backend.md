@@ -148,11 +148,12 @@
 - **Risks addressed:** long transcription never blocks the API.
 
 ### B10. Devices, blocked microphone and sound check
+- **Status:** done 2026-11-29 (865 tests total). One module RLock `devices._audio_lock` guards every PortAudio lifecycle call (never taken in a callback or `tick()`). B11 API: `with devices.claim_for_recording():` (stops any sound check with `recording_started`, sets the flag; open and start the recording streams inside, under `_audio_lock`), `devices.release_recording()` after closing; second claim raises `RecordingActive` → `ALREADY_RECORDING`. Reuse `new_pyaudio`, `discover`, `open_input(start=False)`, `open_sources`, `close_streams`, `Meter`. Mic `blocked` only for registry Deny or errno -9999. Conftest guard blocks real PyAudio and the consent registry keys in all tests.
 - **Depends on:** B9, B4.
 - **Files:** `backend/tala/devices.py`, `backend/tala/api/routes_devices.py`, `backend/tests/test_devices.py`.
 - **Reuses:** `Recorder.find_devices` 193–210, `_try_open` 229–247, the device listing logic in `list_devices` 326–344.
 - **Does:** each source is `ok`, `not_found` or `blocked`. Blocked mic: read with `winreg` the `Value` under `...\CapabilityAccessManager\ConsentStore\microphone` (HKCU, its `NonPackaged` subkey, and HKLM); `Deny` at any of them means blocked. The sound check opens both devices, publishes levels only (no file, no buffer kept) and stops after the v1.0 timeout or on request.
-- **Done when:** tests with `FakePyAudio`: no loopback gives `not_found` for computer audio; a mocked registry `Deny` at each of the three places gives `blocked`; `open` raising `OSError` for the mic gives `blocked`; the sound check emits level events from `push()` and writes no file in `tmp_path`; it stops on its own when the injected clock passes the timeout; streams are closed after stop.
+- **Done when:** tests with `FakePyAudio`: no loopback gives `not_found` for computer audio; a mocked registry `Deny` at each of the three places gives `blocked`; `open` raising `OSError` errno -9999 for the mic gives `blocked` (other errnos give `not_found`); the sound check emits level events from `push()` and writes no file in `tmp_path`; it stops on its own when the injected clock passes the timeout; streams are closed after stop.
 - **Risks addressed:** blocked-mic detection, no loopback device, privacy of the sound check.
 
 ### B11. Recording session

@@ -34,10 +34,14 @@ def pcm_chunk(frames: int, amplitude: int = 0) -> bytes:
 
 class FakeStream:
     def __init__(
-        self, cb: Callable[..., Any] | None, frames: int, device_index: int | None = None
+        self,
+        cb: Callable[..., Any] | None,
+        frames: int,
+        device_index: int | None = None,
+        start: bool = True,
     ) -> None:
         self.cb, self.frames, self.device_index = cb, frames, device_index
-        self.active, self.closed = True, False
+        self.active, self.closed = start, False
 
     def start_stream(self) -> None:
         self.active = True
@@ -72,6 +76,7 @@ class FakePyAudio:
         # input_device_index == open_error_index fail.
         self.open_error, self.open_error_index = open_error, open_error_index
         self.streams: list[FakeStream] = []
+        self.terminated = 0
 
     def get_host_api_info_by_type(self, _api: int) -> dict[str, int]:
         return {"defaultInputDevice": 1, "defaultOutputDevice": 2}
@@ -96,13 +101,14 @@ class FakePyAudio:
         stream_callback: Callable[..., Any] | None = None,
         frames_per_buffer: int = 1024,
         input_device_index: int | None = None,
+        start: bool = True,
         **_kw: Any,
     ) -> FakeStream:
         if self.open_error is not None and input_device_index == self.open_error_index:
             raise self.open_error
-        s = FakeStream(stream_callback, frames_per_buffer, input_device_index)
+        s = FakeStream(stream_callback, frames_per_buffer, input_device_index, start)
         self.streams.append(s)
         return s
 
     def terminate(self) -> None:
-        pass
+        self.terminated += 1

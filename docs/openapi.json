@@ -184,6 +184,61 @@
           }
         }
       }
+    },
+    "/api/v1/devices": {
+      "get": {
+        "summary": "Get Devices",
+        "operationId": "get_devices_api_v1_devices_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevicesOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/soundcheck": {
+      "post": {
+        "summary": "Start Soundcheck",
+        "operationId": "start_soundcheck_api_v1_soundcheck_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SoundCheckOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ALREADY_RECORDING, or MICROPHONE_BLOCKED / NO_AUDIO_DEVICE with details.devices when no device opens.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Stop Soundcheck",
+        "operationId": "stop_soundcheck_api_v1_soundcheck_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -205,6 +260,63 @@
           "label"
         ],
         "title": "ClaudeModelOption"
+      },
+      "DevicesOut": {
+        "properties": {
+          "microphone": {
+            "$ref": "#/components/schemas/SourceState"
+          },
+          "computer_audio": {
+            "$ref": "#/components/schemas/SourceState"
+          }
+        },
+        "type": "object",
+        "required": [
+          "microphone",
+          "computer_audio"
+        ],
+        "title": "DevicesOut"
+      },
+      "ErrorBody": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "ALREADY_RECORDING",
+              "MICROPHONE_BLOCKED",
+              "NO_AUDIO_DEVICE"
+            ],
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "details": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Details"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "details"
+        ],
+        "title": "ErrorBody"
+      },
+      "ErrorOut": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorBody"
+          }
+        },
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "title": "ErrorOut"
       },
       "HTTPValidationError": {
         "properties": {
@@ -579,6 +691,58 @@
         "type": "object",
         "title": "SettingsPatch",
         "description": "Any subset of Settings. Unknown fields, and the read-only api_key_set, are refused."
+      },
+      "SoundCheckOut": {
+        "properties": {
+          "devices": {
+            "$ref": "#/components/schemas/DevicesOut"
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At"
+          },
+          "timeout_s": {
+            "type": "integer",
+            "title": "Timeout S"
+          }
+        },
+        "type": "object",
+        "required": [
+          "devices",
+          "expires_at",
+          "timeout_s"
+        ],
+        "title": "SoundCheckOut"
+      },
+      "SourceState": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "not_found",
+              "blocked"
+            ],
+            "title": "State"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "name"
+        ],
+        "title": "SourceState"
       },
       "Status": {
         "properties": {
