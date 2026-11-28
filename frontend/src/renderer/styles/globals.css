@@ -1,0 +1,118 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+/* Map Tala's generated tokens (src/styles/tokens.css) to Tailwind utilities.
+   Names differ from the token names on purpose: a mapping with the same name would point at itself. */
+@theme inline {
+  /* shadcn names, as in design-system/claude.md */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-border: var(--sidebar-border);
+
+  /* Tala roles */
+  --color-fg-secondary: var(--color-text-secondary);
+  --color-fg-muted: var(--color-text-muted);
+  --color-fg-disabled: var(--color-text-disabled);
+  --color-fg-on-accent: var(--color-text-on-accent);
+  --color-pressed: var(--color-bg-pressed);
+  --color-line-subtle: var(--color-border-subtle);
+  --color-line-strong: var(--color-border-strong);
+  --color-live: var(--color-accent-default);
+  --color-rec: var(--color-record-default);
+  --color-rec-hover: var(--color-record-hover);
+  --color-rec-text: var(--color-record-text);
+  --color-ok-text: var(--color-success-text);
+  --color-warn-subtle: var(--color-warning-subtle-bg);
+  --color-warn-text: var(--color-warning-text);
+  --color-me: var(--color-speaker-me);
+  --color-others: var(--color-speaker-others);
+
+  /* Type scale */
+  --font-sans: var(--font-ui-stack);
+  --font-code: var(--font-mono-stack);
+  --text-display: var(--type-display-size);
+  --text-display--line-height: var(--type-display-line-height);
+  --text-display--letter-spacing: var(--type-display-letter-spacing);
+  --text-display--font-weight: var(--type-display-weight);
+  --text-h1: var(--type-h1-size);
+  --text-h1--line-height: var(--type-h1-line-height);
+  --text-h1--letter-spacing: var(--type-h1-letter-spacing);
+  --text-h1--font-weight: var(--type-h1-weight);
+  --text-h2: var(--type-h2-size);
+  --text-h2--line-height: var(--type-h2-line-height);
+  --text-h2--font-weight: var(--type-h2-weight);
+  --text-h3: var(--type-h3-size);
+  --text-h3--line-height: var(--type-h3-line-height);
+  --text-h3--font-weight: var(--type-h3-weight);
+  --text-body: var(--type-body-size);
+  --text-body--line-height: var(--type-body-line-height);
+  --text-body-sm: var(--type-body-sm-size);
+  --text-body-sm--line-height: var(--type-body-sm-line-height);
+  --text-caption: var(--type-caption-size);
+  --text-caption--line-height: var(--type-caption-line-height);
+  --text-label: var(--type-label-size);
+  --text-label--line-height: var(--type-label-line-height);
+  --text-label--font-weight: var(--type-label-weight);
+  --text-mono: var(--type-mono-size);
+  --text-mono--line-height: var(--type-mono-line-height);
+
+  /* Layout, from the screen designs. Not in tokens.json yet: requested from ui-designer. */
+  --breakpoint-wide: 1100px;
+  --spacing-sidebar: 232px;
+  --spacing-rail: 56px;
+  --spacing-aside: 392px;
+  --spacing-record-button: 88px;
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border-default);
+  }
+  [data-theme="dark"] {
+    color-scheme: dark;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-ui-stack);
+    font-size: var(--type-body-size);
+    line-height: var(--type-body-line-height);
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible {
+    outline: var(--focus-width) solid var(--color-border-focus);
+    outline-offset: var(--focus-offset);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
