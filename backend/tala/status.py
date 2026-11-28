@@ -1,6 +1,7 @@
 """What is running right now, for `GET /status`.
 
-Seam for B11: it replaces `recording_active` (for now it reads the devices claim flag).
+`recording_active` is true from a recording start until its files are saved (the devices claim,
+held by tala.recording.Recorder for the whole recording and stop).
 The sound check state lives in `tala.devices`.
 """
 

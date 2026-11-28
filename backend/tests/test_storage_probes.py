@@ -50,6 +50,7 @@ def test_special_title_from_the_task_makes_a_folder(tmp_path: Path) -> None:
 
 
 def test_title_with_path_traversal_stays_inside_root(tmp_path: Path) -> None:
+    (tmp_path / "root").mkdir()
     folder = storage.new_meeting_folder(tmp_path / "root", "../../evil", NOW)
     assert folder.parent == tmp_path / "root"
     assert folder.name == "2026-11-24 1000 -..-evil"  # slashes became "-": one segment, no escape
@@ -707,3 +708,9 @@ def test_schema_has_the_renamed_column_and_new_table() -> None:
     assert "transcript_whisper_model" in cols and "whisper_model" not in cols
     assert {r[1] for r in raw("PRAGMA table_info(tracks)")} >= {"whisper_model", "language"}
     assert raw("SELECT count(*) FROM track_segments") == [(0,)]
+
+
+def test_a_missing_root_is_not_created(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        storage.new_meeting_folder(tmp_path / "gone" / "Meeting Notes", "Sync", NOW)
+    assert not (tmp_path / "gone").exists()

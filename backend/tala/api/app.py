@@ -13,11 +13,20 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from tala import config
-from tala.api import routes_devices, routes_events, routes_health, routes_jobs, routes_settings
+from tala.api import (
+    routes_devices,
+    routes_events,
+    routes_health,
+    routes_jobs,
+    routes_recording,
+    routes_settings,
+)
 from tala.api.errors import install_error_handlers
 from tala.api.middleware import AuthMiddleware, CatchAllMiddleware
 from tala.events import EventHub
 from tala.jobs import JobRunner
+from tala.pipeline_transcribe import make_transcribe_work, on_transcribe_failed
+from tala.recording import Recorder
 
 PREFIX = "/api/v1"
 ROUTERS: tuple[APIRouter, ...] = (
@@ -26,22 +35,40 @@ ROUTERS: tuple[APIRouter, ...] = (
     routes_events.router,
     routes_jobs.router,
     routes_devices.router,
+    routes_recording.router,
 )
 # "localhost" is for the dev uvicorn command; Electron uses 127.0.0.1.
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 SHUTDOWN_TIMEOUT_S = 5.0
+RECORDER_SHUTDOWN_TIMEOUT_S = 20.0
 
 
 def close_streams_and_stop(
     runner: JobRunner, hub: EventHub, timeout: float = SHUTDOWN_TIMEOUT_S
 ) -> None:
     """End every open /events stream, then stop the job workers (waiting up to `timeout`).
-    POST /shutdown calls this before telling uvicorn to exit: uvicorn waits for open
-    connections before it runs the lifespan shutdown, so an open stream would hang it."""
+    Part of `shutdown_all`. Uvicorn waits for open connections before it runs the lifespan
+    shutdown, so an open stream would hang it."""
     try:
         hub.close()
     finally:
         runner.shutdown(wait=True, timeout=timeout)
+
+
+def shutdown_all(
+    recorder: Recorder,
+    runner: JobRunner,
+    hub: EventHub,
+    recorder_timeout: float = RECORDER_SHUTDOWN_TIMEOUT_S,
+    runner_timeout: float = SHUTDOWN_TIMEOUT_S,
+) -> None:
+    """The one shutdown order: save a recording in progress, end the /events streams, stop the
+    job workers. The lifespan uses it, and B18's POST /shutdown calls it before telling uvicorn
+    to exit. Safe to call twice."""
+    try:
+        recorder.shutdown(recorder_timeout)
+    finally:
+        close_streams_and_stop(runner, hub, runner_timeout)
 
 
 def create_app(
@@ -49,25 +76,33 @@ def create_app(
     *,
     hub: EventHub | None = None,
     runner: JobRunner | None = None,
+    recorder: Recorder | None = None,
 ) -> FastAPI:
-    # Each app owns its hub and runner (app.state.hub, app.state.jobs): no globals.
+    # Each app owns its hub, runner and recorder (app.state.*): no globals.
     # Fail fast on a missing or unsafe token or origin.
     token = config.session_token()
     origin = config.allowed_origin()
 
     hub = hub or EventHub()
     runner = runner or JobRunner(hub)
+    recorder = recorder or Recorder(
+        hub.publish,
+        runner,
+        transcribe_work_factory=make_transcribe_work,  # B13 replaces these two
+        transcribe_on_failed=on_transcribe_failed,
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         try:
             yield
         finally:
-            close_streams_and_stop(runner, hub, SHUTDOWN_TIMEOUT_S)
+            shutdown_all(recorder, runner, hub)
 
     app = FastAPI(title="Tala", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.hub = hub
     app.state.jobs = runner
+    app.state.recorder = recorder
     install_error_handlers(app)
     for router in routers:
         app.include_router(router, prefix=PREFIX)

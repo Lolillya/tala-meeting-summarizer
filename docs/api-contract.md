@@ -380,7 +380,7 @@ Only one recording can run at a time.
 | POST   | `/recordings/current/stop` | none                                                                                                 | `202 { "meeting_id": "...", "duration_s": 1320 }`. The meeting moves to `stopping`, then `transcribing`.   |
 
 - `title` is optional; an empty title becomes "Meeting". `attendees` and `notes` are optional.
-- `consent_confirmed` other than `true` gives `400 CONSENT_REQUIRED`, and no device is opened.
+- `consent_confirmed` other than `true` gives `400 CONSENT_REQUIRED`, and no device is opened. Other fields: `title` up to 200 characters, `attendees` up to 2,000, `notes` up to 20,000; unknown fields give `VALIDATION_ERROR`. `MICROPHONE_BLOCKED` and `NO_AUDIO_DEVICE` carry `details.devices` (a `Devices` object), as on `POST /soundcheck`.
 - Start is refused with `ALREADY_RECORDING`, `MICROPHONE_BLOCKED`, `NO_AUDIO_DEVICE`, `DISK_FULL` (under 2 GB free) or `OUTPUT_FOLDER_UNAVAILABLE`.
 - If only one source works, the recording starts and `warnings` has `NO_COMPUTER_AUDIO` or `NO_MICROPHONE`.
 - `state` in `/recordings/current` is `"recording"` or `"stopping"`.
@@ -450,7 +450,7 @@ The stream starts with an SSE comment line (`: connected`); clients ignore any m
 | `soundcheck.stopped` | the sound check stops                                 | `{ "reason": "timeout" }`: `"timeout"`, `"request"`, `"recording_started"` or `"error"`                                  |
 | `recording.started`  | a recording starts                                    | `{ "meeting_id": "...", "started_at": "...", "tracks": ["me"], "warnings": [{ "code": "NO_COMPUTER_AUDIO", "message": "..." }] }` |
 | `recording.warning`  | a problem appears during a recording                  | `{ "meeting_id": "...", "warning": { "code": "MIC_SILENT", "message": "..." } }`                                         |
-| `recording.stopping` | the recording ends and files are being saved           | `{ "meeting_id": "...", "reason": "user" }`: `"user"`, `"disk_full"` or `"shutdown"`                                     |
+| `recording.stopping` | the recording ends and files are being saved           | `{ "meeting_id": "...", "reason": "user" }`: `"user"`, `"disk_full"`, `"shutdown"` or `"error"` (any other write failure, or the 4 GiB WAV limit; the alert says the recording stopped and the audio up to that point is saved)                                     |
 | `recording.stopped`  | the files are saved and converted                     | `{ "meeting_id": "...", "duration_s": 1320, "reason": "user", "job_id": "job_…" }`; `job_id` is the `transcribe` job, or `null` if saving failed |
 | `job.progress`       | at least every 10%, at each stage change, and per track | a `Job`                                                                                                               |
 | `job.done`           | a job finishes                                        | `{ "job_id": "...", "kind": "summary", "meeting_id": "...", "status": "done" }`; `status` is the meeting's new `MeetingStatus` (`null` for `model_download`) |

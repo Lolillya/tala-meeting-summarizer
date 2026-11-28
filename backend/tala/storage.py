@@ -257,7 +257,8 @@ def safe_name(text: str, fallback: str = DEFAULT_TITLE) -> str:
 def new_meeting_folder(root: Path, title: str, now: dt.datetime | None = None) -> Path:
     """Create `<root>/<YYYY-MM-DD HHMM> <safe title>`, adding " (2)", " (3)"... if it exists.
 
-    Raises OSError if `root` (or a parent of it) is a file or the folder can't be made.
+    `root` must already exist (no parents are created): FileNotFoundError if it is gone, and
+    OSError if it is a file or the folder can't be made.
     """
     if root.exists() and not root.is_dir():
         raise NotADirectoryError(f"{root} is a file, not a folder.")
@@ -266,7 +267,7 @@ def new_meeting_folder(root: Path, title: str, now: dt.datetime | None = None) -
     folder = base
     for n in range(2, MAX_FOLDER_TRIES + 2):
         try:
-            folder.mkdir(parents=True)  # exist_ok=False makes the "taken" check atomic
+            folder.mkdir()  # exist_ok=False makes the "taken" check atomic
             return folder
         except FileExistsError:
             if not (folder.exists() or folder.is_symlink()):

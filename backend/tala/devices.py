@@ -237,6 +237,9 @@ def probe_devices() -> Devices:
     During a sound check PortAudio's device list is frozen while its PyAudio is alive, so the
     check is paused, probed on a fresh instance and restarted (same deadline, new devices)."""
     with _audio_lock:
+        if _recording_claimed:
+            # A second PyAudio would fight the recording's: report what the recording opened.
+            return _recording_devices or Devices(Source("not_found"), Source("not_found"))
         if _current is not None:
             return _current.refresh()
         return _probe()
@@ -406,6 +409,7 @@ class SoundCheck:
 _audio_lock = threading.RLock()
 _current: SoundCheck | None = None
 _recording_claimed = False
+_recording_devices: Devices | None = None
 
 
 def _clear(sc: SoundCheck) -> None:
@@ -430,7 +434,7 @@ def claim_for_recording() -> Iterator[None]:
     the devices as owned by a recording. The claim stays after the block ends, until
     `release_recording()`; if the body raises, the claim is dropped. Raises RecordingActive if a
     recording already holds it. B11 opens and closes its PyAudio under `_audio_lock` too."""
-    global _recording_claimed
+    global _recording_claimed, _recording_devices
     with _audio_lock:
         if _recording_claimed:
             raise RecordingActive
@@ -440,14 +444,23 @@ def claim_for_recording() -> Iterator[None]:
             yield
         except BaseException:
             _recording_claimed = False
+            _recording_devices = None
             raise
+
+
+def set_recording_devices(d: Devices) -> None:
+    """B11: what the recording opened, for GET /devices while it runs."""
+    global _recording_devices
+    with _audio_lock:
+        _recording_devices = d
 
 
 def release_recording() -> None:
     """B11: the recording has fully stopped and closed its streams."""
-    global _recording_claimed
+    global _recording_claimed, _recording_devices
     with _audio_lock:
         _recording_claimed = False
+        _recording_devices = None
 
 
 def start_soundcheck(

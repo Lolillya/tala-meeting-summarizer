@@ -239,6 +239,130 @@
           }
         }
       }
+    },
+    "/api/v1/recordings": {
+      "post": {
+        "summary": "Start Recording",
+        "operationId": "start_recording_api_v1_recordings_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartedOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "CONSENT_REQUIRED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ALREADY_RECORDING; MICROPHONE_BLOCKED or NO_AUDIO_DEVICE (details.devices says which source failed); OUTPUT_FOLDER_UNAVAILABLE (details.path).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingErrorOut"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "DISK_FULL (details.free_bytes, details.required_bytes).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recordings/current": {
+      "get": {
+        "summary": "Current Recording",
+        "description": "`200 null` when nothing is recording.",
+        "operationId": "current_recording_api_v1_recordings_current_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CurrentOut"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Current Recording Api V1 Recordings Current Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recordings/current/stop": {
+      "post": {
+        "summary": "Stop Recording",
+        "description": "Returns at once. The meeting is `stopping`, then `transcribing` (events say when).",
+        "operationId": "stop_recording_api_v1_recordings_current_stop_post",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoppedOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_RECORDING",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -260,6 +384,58 @@
           "label"
         ],
         "title": "ClaudeModelOption"
+      },
+      "CurrentOut": {
+        "properties": {
+          "meeting_id": {
+            "type": "string",
+            "title": "Meeting Id"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "recording",
+              "stopping"
+            ],
+            "title": "State"
+          },
+          "started_at": {
+            "type": "string",
+            "title": "Started At"
+          },
+          "elapsed_s": {
+            "type": "integer",
+            "title": "Elapsed S"
+          },
+          "tracks": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "me",
+                "others"
+              ]
+            },
+            "type": "array",
+            "title": "Tracks"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/Warning_"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "meeting_id",
+          "state",
+          "started_at",
+          "elapsed_s",
+          "tracks",
+          "warnings"
+        ],
+        "title": "CurrentOut"
       },
       "DevicesOut": {
         "properties": {
@@ -580,6 +756,42 @@
         ],
         "title": "LanguageOption"
       },
+      "RecordingErrorBody": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "details": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Details"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "details"
+        ],
+        "title": "RecordingErrorBody"
+      },
+      "RecordingErrorOut": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/RecordingErrorBody"
+          }
+        },
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "title": "RecordingErrorOut"
+      },
       "Settings": {
         "properties": {
           "your_name": {
@@ -744,6 +956,74 @@
         ],
         "title": "SourceState"
       },
+      "StartRequest": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "attendees": {
+            "type": "string",
+            "title": "Attendees",
+            "default": ""
+          },
+          "notes": {
+            "type": "string",
+            "title": "Notes",
+            "default": ""
+          },
+          "consent_confirmed": {
+            "title": "Consent Confirmed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "StartRequest"
+      },
+      "StartedOut": {
+        "properties": {
+          "meeting_id": {
+            "type": "string",
+            "title": "Meeting Id"
+          },
+          "started_at": {
+            "type": "string",
+            "title": "Started At"
+          },
+          "consent_confirmed_at": {
+            "type": "string",
+            "title": "Consent Confirmed At"
+          },
+          "tracks": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "me",
+                "others"
+              ]
+            },
+            "type": "array",
+            "title": "Tracks"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/Warning_"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "meeting_id",
+          "started_at",
+          "consent_confirmed_at",
+          "tracks",
+          "warnings"
+        ],
+        "title": "StartedOut"
+      },
       "Status": {
         "properties": {
           "api_key_set": {
@@ -776,6 +1056,24 @@
           "soundcheck"
         ],
         "title": "Status"
+      },
+      "StoppedOut": {
+        "properties": {
+          "meeting_id": {
+            "type": "string",
+            "title": "Meeting Id"
+          },
+          "duration_s": {
+            "type": "integer",
+            "title": "Duration S"
+          }
+        },
+        "type": "object",
+        "required": [
+          "meeting_id",
+          "duration_s"
+        ],
+        "title": "StoppedOut"
       },
       "TrackProgress": {
         "properties": {
@@ -863,6 +1161,29 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "Warning_": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "NO_COMPUTER_AUDIO",
+              "NO_MICROPHONE",
+              "MIC_SILENT"
+            ],
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "Warning_"
       },
       "WhisperModelOption": {
         "properties": {
