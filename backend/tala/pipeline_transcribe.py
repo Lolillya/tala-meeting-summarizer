@@ -9,7 +9,6 @@ Nothing here calls Claude.
 """
 
 import logging
-import os
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
@@ -17,7 +16,7 @@ from typing import Any
 
 from tala import config, models, storage, transcription
 from tala.audio_files import convert_to_16k_mono, is_disk_full, repair_wav_header
-from tala.fsutil import retry_on_permission_error
+from tala.fsutil import write_text_atomic
 from tala.jobs import Job, JobContext, JobError, JobErrorInfo, TrackProgress, Work
 from tala.storage import MeetingStatus
 
@@ -80,16 +79,6 @@ class _CancellableModel:
 
 def _error(code: str, message: str, track: str, percent: int, **extra: Any) -> JobError:
     return JobError(code, message, {"track": track, "percent": percent, **extra})
-
-
-def _write_text_atomic(path: Path, text: str) -> None:
-    tmp = path.with_name(path.name + ".tmp")
-    try:
-        tmp.write_text(text, encoding="utf-8", newline="\n")
-        retry_on_permission_error(lambda: os.replace(tmp, path))
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
 
 
 def _oom_message(name: str, percent: int, model: str) -> str:
@@ -305,7 +294,7 @@ def _run(  # noqa: C901, PLR0912, PLR0915 - one linear pipeline; splitting it hi
         raise JobError("NO_SPEECH", _NO_SPEECH_MESSAGE)
     # transcript.txt first: a locked file must not leave search hits on a failed meeting
     try:
-        _write_text_atomic(
+        write_text_atomic(
             folder / "transcript.txt", transcription.format_transcript(result.segments)
         )
     except OSError as e:

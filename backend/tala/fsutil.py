@@ -1,7 +1,9 @@
 """Small file helpers shared by modules."""
 
+import os
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 # Antivirus, indexers and OneDrive can hold a file open for a moment on Windows.
 RETRIES = 5
@@ -18,3 +20,14 @@ def retry_on_permission_error[T](fn: Callable[[], T]) -> T:
                 raise
             time.sleep(RETRY_DELAY)
     raise AssertionError("unreachable")
+
+
+def write_text_atomic(path: Path, text: str) -> None:
+    """UTF-8 with LF newlines: write a temp file next to `path`, then replace it."""
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8", newline="\n")
+        retry_on_permission_error(lambda: os.replace(tmp, path))
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
