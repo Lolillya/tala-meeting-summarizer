@@ -2,8 +2,10 @@
 """B16: export md/docx/txt downloads and Save to the meeting folder. Fixtures come from
 `test_api_meetings`."""
 
+import dataclasses
 import io
 import os
+import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
@@ -229,13 +231,79 @@ def test_save_locked_file_is_file_in_use_and_keeps_old(
 
 def test_save_disk_full(api: TestClient, root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     m = summarized(root)
+    folder = Path(m.folder_path)
+    (folder / "summary.docx").write_bytes(b"old docx")
+    (folder / "summary.txt").write_bytes(b"old txt")
+    real = Path.write_text
 
-    def full(path: Path, data: bytes) -> None:
-        raise OSError(28, "No space left on device")
+    def full(self: Path, *a: Any, **kw: Any) -> int:  # the second file's temp write
+        if self.name == "summary.txt.tmp":
+            raise OSError(28, "No space left on device")
+        return real(self, *a, **kw)
 
-    monkeypatch.setattr("tala.api.routes_export.write_bytes_atomic", full)
+    monkeypatch.setattr(Path, "write_text", full)
     r = api.post(f"{M}/{m.id}/export/save")
     assert (r.status_code, error_code(r)) == (507, "DISK_FULL")
+    assert isinstance(r.json()["error"]["details"]["free_bytes"], int)
+    assert (folder / "summary.docx").read_bytes() == b"old docx"
+    assert (folder / "summary.txt").read_bytes() == b"old txt"
+    assert not list(folder.glob("*.tmp"))
+
+
+def test_save_txt_replace_fails_restores_old_docx(
+    api: TestClient, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m = summarized(root)
+    folder = Path(m.folder_path)
+    (folder / "summary.docx").write_bytes(b"old docx")
+    real = os.replace
+
+    def locked_txt(src: Any, dst: Any) -> None:
+        if str(dst).endswith("summary.txt"):
+            raise PermissionError(13, "in use")
+        real(src, dst)
+
+    monkeypatch.setattr(os, "replace", locked_txt)
+    r = api.post(f"{M}/{m.id}/export/save")
+    assert (r.status_code, error_code(r)) == (409, "FILE_IN_USE")
+    assert (folder / "summary.docx").read_bytes() == b"old docx"
+    assert not list(folder.glob("*.tmp"))
+    # no docx before: the new one is removed again
+    (folder / "summary.docx").unlink()
+    assert api.post(f"{M}/{m.id}/export/save").status_code == 409
+    assert not (folder / "summary.docx").exists()
+
+
+def test_save_restore_failure_is_internal_error(
+    api: TestClient, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m = summarized(root)
+    folder = Path(m.folder_path)
+    (folder / "summary.docx").write_bytes(b"old docx")
+    real = os.replace
+
+    def fail(src: Any, dst: Any) -> None:
+        if str(dst).endswith("summary.txt"):
+            raise PermissionError(13, "in use")
+        if str(dst).endswith("summary.docx") and Path(src).read_bytes() == b"old docx":
+            raise OSError(5, "io")
+        real(src, dst)
+
+    monkeypatch.setattr(os, "replace", fail)
+    r = api.post(f"{M}/{m.id}/export/save")
+    assert (r.status_code, error_code(r)) == (500, "INTERNAL_ERROR")
+    assert "Your summary is safe" in r.json()["error"]["message"]
+    assert not list(folder.glob("*.tmp"))
+
+
+def test_docx_table_of_300_rows_builds_fast(root: Path) -> None:
+    rows = "\n".join(f"| task {i} | Ana | Friday |" for i in range(300))
+    body = f"## Action items\n| Action | Owner | Due |\n|---|---|---|\n{rows}\n"
+    m = dataclasses.replace(summarized(root), summary_markdown=body)
+    t0 = time.perf_counter()
+    d = docx_of(export.build_docx(m))
+    assert time.perf_counter() - t0 < 1.5
+    assert len(d.tables[0].rows) == 301 and d.tables[0].rows[300].cells[0].text == "task 299"
 
 
 def test_save_refuses_folder_outside_output_root(

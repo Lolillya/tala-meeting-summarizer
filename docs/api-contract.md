@@ -421,7 +421,8 @@ Only one recording can run at a time.
 
 **Export.**
 - `md`: `summary.md` as it is (header, disclaimer and body). Needs a summary, otherwise `INVALID_STATE`.
-- `docx`: a Word document built from the summary sections (headings, bullets, the action-item table). Needs a summary.
+- `docx`: a Word document built from the summary sections (headings, bullets, the action-item table). Needs a summary. `docx` and `txt` use the meeting's **current** title, date and attendees; `md` keeps the header written with the summary.
+- Save to the meeting folder (`POST /meetings/{id}/export/save`) writes both files or neither; `DISK_FULL` there carries `details.free_bytes`.
 - `txt`: the summary as plain text (no `#`, `|` or `**`) followed by the transcript; without a summary, just the transcript. Needs a transcript.
 - **PDF is made by Electron** (`webContents.printToPDF` of the rendered summary). There is no `pdf` format.
 - The download has `Content-Disposition: attachment; filename="2026-11-24 1000 Weekly product sync.md"` (Windows-safe). The frontend fetches it with the token and lets Electron show the Save dialog.

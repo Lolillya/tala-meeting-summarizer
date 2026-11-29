@@ -204,3 +204,8 @@ def test_concurrent_writers_from_threads() -> None:
 
     assert run_threads([lambda i=i: work(i) for i in range(4)]) == []
     assert len(storage.list_meetings()) == 41
+
+
+def test_safe_name_strips_delete_and_bidi_controls() -> None:
+    assert storage.safe_name("a\x7fb") == "ab"
+    assert storage.safe_name("invoice‮gpj.exe‏⁦") == "invoicegpj.exe"

@@ -14,6 +14,9 @@ from dataclasses import dataclass
 from urllib.parse import quote
 
 import docx
+from docx.document import Document as DocxDocument
+from docx.oxml import OxmlElement
+from docx.shared import Inches
 from docx.text.paragraph import Paragraph
 
 from tala import storage, summary, transcription
@@ -24,15 +27,19 @@ MEDIA_TYPES = {
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 }
 TRANSCRIPT_HEADING = "Transcript"
-_NOTE = (
-    "Summary drafted by Claude from an automatic transcript. "
-    "Check names, figures and owners before sharing."
-)
+_XML_ILLEGAL = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
 
+
+def _xml_safe(s: str) -> str:
+    """Characters Word's XML (and so python-docx) can't hold, removed."""
+    return _XML_ILLEGAL.sub("", s)
+
+
+_BULLET_STYLES = ("List Bullet", "List Bullet 2", "List Bullet 3")
 _TABLE_RULE = re.compile(r"[\s|:-]*")
 _BULLET = re.compile(r"[-*+]\s+(.*)")
-_NUMBERED = re.compile(r"\d+[.)]\s+(.*)")
-_HEADING = re.compile(r"(#{1,6})\s+(.*?)\s*#*\s*")
+_NUMBERED = re.compile(r"(\d+)[.)]\s+(.*)")
+_HEADING = re.compile(r"(#{1,6})\s+(.*?)(?:\s+#+)?\s*")
 _INLINE = re.compile(
     r"\*\*(?P<b>.+?)\*\*|`(?P<c>[^`]+)`|\[(?P<lt>[^\]]+)\]\((?P<lu>[^)\s]+)\)"
     r"|(?<![\w*])\*(?P<i>[^*\s][^*]*?)\*(?![\w*])"
@@ -43,7 +50,8 @@ _INLINE = re.compile(
 class Block:
     kind: str  # "heading" | "bullet" | "number" | "para" | "table"
     text: str = ""
-    level: int = 1
+    level: int = 1  # heading 1-3; bullet and number: nesting 0-2
+    num: str = ""  # number: the list number as written
     rows: tuple[tuple[str, ...], ...] = ()  # table: header row first, rule row dropped
 
 
@@ -69,12 +77,13 @@ def parse(body: str) -> list[Block]:
         flush()
         if not line:
             continue
+        indent = min((len(raw) - len(raw.lstrip(" "))) // 2, 2)
         if m := _HEADING.fullmatch(line):
             blocks.append(Block("heading", m[2], min(len(m[1]), 3)))
         elif m := _BULLET.fullmatch(line):
-            blocks.append(Block("bullet", m[1]))
+            blocks.append(Block("bullet", m[1], indent))
         elif m := _NUMBERED.fullmatch(line):
-            blocks.append(Block("number", m[1]))
+            blocks.append(Block("number", m[2], indent, m[1]))
         else:
             blocks.append(Block("para", line))
     flush()
@@ -89,7 +98,7 @@ def plain(text: str) -> str:
             return f"{m['lt']} ({m['lu']})"
         return m["b"] or m["c"] or m["i"]
 
-    return _INLINE.sub(sub, text)
+    return _INLINE.sub(sub, text).replace("**", "")  # a stray unclosed ** is just noise
 
 
 # ---------- plain text ----------
@@ -97,9 +106,15 @@ def plain(text: str) -> str:
 
 def _table_lines(rows: Sequence[tuple[str, ...]]) -> list[str]:
     head, *data = rows
+    if not data:
+        return ["- " + ", ".join(plain(h) for h in head)]
     lines = []
     for row in data:
-        rest = "; ".join(f"{h}: {c}" for h, c in zip(head[1:], row[1:], strict=False))
+        rest = "; ".join(
+            f"{head[i] if i < len(head) else f'Column {i + 1}'}: {c}"
+            for i, c in enumerate(row)
+            if i
+        )
         first = plain(row[0]) if row else ""
         lines.append(f"- {first} ({plain(rest)})" if rest else f"- {first}")
     return lines
@@ -115,7 +130,7 @@ def summary_text(body: str) -> str:
         elif b.kind == "table":
             out += _table_lines(b.rows)
         elif b.kind in ("bullet", "number"):
-            out.append(f"- {plain(b.text)}")
+            out.append("  " * b.level + (f"{b.num}. " if b.num else "- ") + plain(b.text))
         else:
             out.append(plain(b.text))
     return "\n".join(out).strip("\n")
@@ -140,8 +155,9 @@ def build_txt(meeting: storage.Meeting, segments: Sequence[storage.StoredSegment
     """Summary (when there is one) then the transcript; the transcript alone otherwise."""
     text = "\n".join([_title(meeting), *_info_lines(meeting)]) + "\n"
     if meeting.summary_markdown:
-        text += f"\n{_NOTE}\n\n{summary_text(meeting.summary_markdown)}\n"
-    return f"{text}\n{TRANSCRIPT_HEADING}\n\n{transcription.format_transcript(segments)}"
+        text += f"\n{summary.DISCLAIMER}\n\n{summary_text(meeting.summary_markdown)}\n"
+    text += f"\n{TRANSCRIPT_HEADING}\n\n{transcription.format_transcript(segments)}"
+    return _xml_safe(text)
 
 
 # ---------- Word ----------
@@ -166,32 +182,41 @@ def _runs(paragraph: Paragraph, text: str) -> None:
 def build_docx(meeting: storage.Meeting) -> bytes:
     """Word file from the summary body: title, details, headings, bullets, the action table."""
     doc = docx.Document()
-    doc.add_heading(_title(meeting), 0)
+    doc.add_heading(_xml_safe(_title(meeting)), 0)
     for line in _info_lines(meeting):
-        doc.add_paragraph(line)
-    doc.add_paragraph().add_run(_NOTE).italic = True
-    for b in parse(meeting.summary_markdown or ""):
+        doc.add_paragraph(_xml_safe(line))
+    doc.add_paragraph().add_run(summary.DISCLAIMER).italic = True
+    for b in parse(_xml_safe(meeting.summary_markdown or "")):
         if b.kind == "heading":
             doc.add_heading(plain(b.text), b.level)
         elif b.kind == "bullet":
-            _runs(doc.add_paragraph(style="List Bullet"), b.text)
+            _runs(doc.add_paragraph(style=_BULLET_STYLES[b.level]), b.text)
         elif b.kind == "number":
-            _runs(doc.add_paragraph(style="List Number"), b.text)
+            p = doc.add_paragraph()
+            p.paragraph_format.left_indent = Inches(0.25 * (b.level + 1))
+            _runs(p, f"{b.num}. {b.text}")
         elif b.kind == "table":
-            width = max(len(r) for r in b.rows)
-            table = doc.add_table(rows=len(b.rows), cols=width, style="Table Grid")
-            for r, row in enumerate(b.rows):
-                for c in range(width):
-                    p = table.cell(r, c).paragraphs[0]
-                    _runs(p, row[c] if c < len(row) else "")
-                    if r == 0:
-                        for run in p.runs:
-                            run.bold = True
+            _docx_table(doc, b.rows)
         else:
             _runs(doc.add_paragraph(), b.text)
     buf = io.BytesIO()
     doc.save(buf)
     return buf.getvalue()
+
+
+def _docx_table(doc: DocxDocument, rows: Sequence[tuple[str, ...]]) -> None:
+    width = max(len(r) for r in rows)
+    table = doc.add_table(rows=len(rows), cols=width, style="Table Grid")
+    # Each _Row.cells call rebuilds the whole grid (quadratic), so walk the XML rows once.
+    for r, (tr, row) in enumerate(zip(table._tbl.tr_lst, rows, strict=True)):
+        for c, tc in enumerate(tr.tc_lst):
+            p = Paragraph(tc.p_lst[0], table)
+            _runs(p, row[c] if c < len(row) else "")
+            if r == 0:
+                for run in p.runs:
+                    run.bold = True
+        if r == 0:
+            tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
 
 
 # ---------- Markdown and names ----------

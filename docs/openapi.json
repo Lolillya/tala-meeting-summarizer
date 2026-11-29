@@ -696,9 +696,9 @@
           "200": {
             "description": "The file, as an attachment",
             "content": {
-              "application/json": {
-                "schema": {}
-              }
+              "text/markdown; charset=utf-8": {},
+              "text/plain; charset=utf-8": {},
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {}
             }
           },
           "404": {

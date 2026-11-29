@@ -201,6 +201,7 @@
 - **Risks addressed:** large files (range streaming), data loss on delete.
 
 ### B16. Export
+- **Status:** done 2026-11-29 (1719 tests total). `GET /meetings/{id}/export?format=md|docx|txt` (RFC 5987 file name, `no-store`); `POST .../export/save` writes both files or neither (built before `meeting_lock`). Parser keeps nesting, list numbers and table words; strips XML-illegal characters. `safe_name` strips DEL and bidi controls. One `summary.DISCLAIMER`.
 - **Depends on:** B14, B15.
 - **Files:** `backend/tala/export.py`, the export route, `backend/tests/test_export.py`.
 - **Does:** Markdown (`summary.md` as is), plain text (summary without Markdown, then the transcript), Word (`python-docx`, built from the fixed summary sections: headings, bullets, the action-item table). "Save to the meeting folder" per the user's answer. **PDF is made by Electron** (`printToPDF`) in Phase 4/5: a frontend task, not here.

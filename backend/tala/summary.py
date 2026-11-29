@@ -187,6 +187,12 @@ def fmt_duration(seconds: float) -> str:
     return f"{h} h {m} min" if m else f"{h} h"
 
 
+DISCLAIMER = (
+    "Summary drafted by Claude from an automatic transcript. "
+    "Check names, figures and owners before sharing."
+)
+
+
 def summary_header(
     title: str = "", date: str = "", duration_s: float = 0, attendees: str = ""
 ) -> str:
@@ -202,8 +208,7 @@ def summary_header(
     if info:
         lines += ["  \n".join(info), ""]
     lines += [
-        "_Summary drafted by Claude from an automatic transcript. "
-        "Check names, figures and owners before sharing._",
+        f"_{DISCLAIMER}_",
         "",
     ]
     return "\n".join(lines)

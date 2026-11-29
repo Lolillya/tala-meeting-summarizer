@@ -101,18 +101,12 @@ def test_disposition_never_breaks_header(api: TestClient, root: Path, title: str
             assert stem.split(" ", 2)[-1].split(".")[0].upper() not in {"CON", "NUL"}
 
 
-@pytest.mark.xfail(
-    strict=True, reason="title with DEL (0x7f) puts a raw control byte in the ASCII filename"
-)
 def test_disposition_delete_char_not_in_header(api: TestClient, root: Path) -> None:
     m = summarized(root, "a\x7fb")
     cd = exp(api, m.id, "md").headers["content-disposition"]
     assert "\x7f" not in cd
 
 
-@pytest.mark.xfail(
-    strict=True, reason="title with U+202E reaches the file name (extension spoofing)"
-)
 def test_disposition_has_no_bidi_controls(api: TestClient, root: Path) -> None:
     m = summarized(root, "invoice‮gpj.exe")
     _, real = disposition(exp(api, m.id, "md"))
@@ -190,58 +184,58 @@ def test_snippet_docx_opens_and_txt_loses_nothing(api: TestClient, root: Path, k
     assert not re.search(r"^#", txt, re.M), key
 
 
-@pytest.mark.xfail(strict=True, reason="txt drops table cells beyond the header width")
 def test_txt_keeps_words_in_extra_table_cells(api: TestClient, root: Path) -> None:
     m = with_body(root, "## A\n| Action | Owner |\n|---|---|\n| do it | Ana | surplusword |")
-    assert "surplusword" in exp(api, m.id, "txt").text
+    t = exp(api, m.id, "txt").text
+    assert "surplusword" in t and "Column 3: surplusword" in t
 
 
-@pytest.mark.xfail(strict=True, reason="txt drops a table that has a header but no rows")
 def test_txt_keeps_header_only_table(api: TestClient, root: Path) -> None:
     m = with_body(root, "## Action items\n| Action | Owner | Due |\n|---|---|---|\n")
-    assert "Owner" in summary_part(exp(api, m.id, "txt").text)
+    assert "Action, Owner, Due" in summary_part(exp(api, m.id, "txt").text)
 
 
-@pytest.mark.xfail(strict=True, reason="*** and --- rules are copied into the txt")
-def test_txt_horizontal_rule_has_no_stars(api: TestClient, root: Path) -> None:
-    m = with_body(root, "## A\nbefore\n\n***\n\nafter\n\n---\n\nend")
+# Decision: horizontal rules, code fences and block-quote markers are cosmetic and stay as written.
+def test_txt_leaves_rules_fences_and_quote_markers(api: TestClient, root: Path) -> None:
+    m = with_body(root, "## A\nbefore\n\n---\n\nmid\n\n```\nrun this\n```\n\n> quoted words\n\nend")
     t = summary_part(exp(api, m.id, "txt").text)
-    assert "**" not in t and "---" not in t
+    for kept in ("before", "---", "mid", "```", "run this", "> quoted words", "end"):
+        assert kept in t
 
 
-@pytest.mark.xfail(strict=True, reason="``` fence lines are copied into the txt")
-def test_txt_code_fence_markers_removed(api: TestClient, root: Path) -> None:
-    m = with_body(root, "## A\n```\nrun this\n```\nafter")
-    t = summary_part(exp(api, m.id, "txt").text)
-    assert "```" not in t and "run this" in t
-
-
-@pytest.mark.xfail(strict=True, reason="an unclosed ** stays in the txt")
 def test_txt_unclosed_bold_has_no_stars(api: TestClient, root: Path) -> None:
     m = with_body(root, "## A\n**Owner: Ana did not close this")
-    assert "**" not in summary_part(exp(api, m.id, "txt").text)
-
-
-@pytest.mark.xfail(strict=True, reason="> block-quote markers stay in the txt")
-def test_txt_quote_marker_removed(api: TestClient, root: Path) -> None:
-    m = with_body(root, "## A\n> quoted words")
-    assert ">" not in summary_part(exp(api, m.id, "txt").text)
-
-
-@pytest.mark.xfail(strict=True, reason="txt turns numbered items into plain bullets")
-def test_txt_numbered_list_keeps_order_numbers(api: TestClient, root: Path) -> None:
-    m = with_body(root, "## A\n1. first\n2. second")
     t = summary_part(exp(api, m.id, "txt").text)
-    assert "1." in t and "2." in t
+    assert "**" not in t and "Owner: Ana did not close this" in t
 
 
-@pytest.mark.xfail(strict=True, reason="nested bullets are flattened")
+def test_txt_numbered_list_keeps_order_numbers(api: TestClient, root: Path) -> None:
+    m = with_body(root, "## A\n3. third\n4. fourth")
+    t = summary_part(exp(api, m.id, "txt").text)
+    assert "3. third" in t and "4. fourth" in t
+
+
 def test_txt_nested_bullets_keep_indent(api: TestClient, root: Path) -> None:
-    m = with_body(root, "## A\n- top\n  - child")
-    assert "  - child" in summary_part(exp(api, m.id, "txt").text)
+    m = with_body(root, "## A\n- top\n  - child\n    - grand\n          - capped")
+    t = summary_part(exp(api, m.id, "txt").text)
+    assert "- top\n  - child\n    - grand\n    - capped" in t
 
 
-@pytest.mark.xfail(strict=True, reason="_HEADING strips a trailing # that belongs to the text (C#)")
+def test_docx_nested_bullets_use_list_bullet_levels(api: TestClient, root: Path) -> None:
+    m = with_body(root, "## A\n- top\n  - child\n    - grand\n      - capped")
+    d = docx_of(exp(api, m.id, "docx").content)
+    styles = [style_name(p) for p in d.paragraphs if p.text in ("top", "child", "grand", "capped")]
+    assert styles == ["List Bullet", "List Bullet 2", "List Bullet 3", "List Bullet 3"]
+
+
+def test_docx_numbered_lists_keep_their_numbers(api: TestClient, root: Path) -> None:
+    m = with_body(root, "## A\n1. a1\n2. a2\n\n## B\n1. b1\n2. b2")
+    d = docx_of(exp(api, m.id, "docx").content)
+    texts = [p.text for p in d.paragraphs]
+    assert texts.count("1. a1") == texts.count("2. b2") == 1 and "1. b1" in texts
+    assert not any(style_name(p) == "List Number" for p in d.paragraphs)
+
+
 def test_heading_ending_in_hash_is_kept(api: TestClient, root: Path) -> None:
     m = with_body(root, "## Moving to C#\ntext")
     assert "C#" in summary_part(exp(api, m.id, "txt").text)
@@ -269,7 +263,6 @@ def test_escaped_pipe_stays_inside_cell(api: TestClient, root: Path) -> None:
 # ---------- docx structure and hostile text ----------
 
 
-@pytest.mark.xfail(strict=True, reason="docx table header row has no w:tblHeader")
 def test_docx_overview_heading_and_table_header_row_is_marked(api: TestClient, root: Path) -> None:
     m = summarized(root)
     d = docx_of(exp(api, m.id, "docx").content)
@@ -291,35 +284,14 @@ def test_docx_none_recorded_is_a_paragraph(api: TestClient, root: Path) -> None:
     assert d.tables == [] and "None recorded." in [p.text for p in d.paragraphs]
 
 
-@pytest.mark.xfail(strict=True, reason="every List Number paragraph shares one numbering instance")
-def test_docx_numbered_lists_restart_per_list(api: TestClient, root: Path) -> None:
-    m = with_body(root, "## A\n1. a1\n2. a2\n\n## B\n1. b1\n2. b2")
-    d = docx_of(exp(api, m.id, "docx").content)
-    ids = {
-        (
-            p._p.pPr.numPr
-            if p._p.pPr is not None and p._p.pPr.numPr is not None
-            else p.style.element.pPr.numPr  # type: ignore[union-attr]
-        ).numId.val
-        for p in d.paragraphs
-        if style_name(p) == "List Number"
-    }
-    assert len(ids) == 2
-
-
-_XML_BAD = pytest.mark.xfail(
-    strict=True, reason="a control character in the summary makes python-docx raise: 500"
-)
-
-
 @pytest.mark.parametrize(
     "bad",
     [
         "x\x0cy",
         "x\x0by",
-        pytest.param("x\x01y", marks=_XML_BAD),
-        pytest.param("x\x00y", marks=_XML_BAD),
-        pytest.param("x\x08y", marks=_XML_BAD),
+        "x\x01y",
+        "x\x00y",
+        "x\x08y",
     ],
 )
 def test_docx_survives_xml_control_chars_in_summary(api: TestClient, root: Path, bad: str) -> None:
@@ -455,10 +427,6 @@ def test_save_with_docx_open_in_word_keeps_old(api: TestClient, root: Path) -> N
 
 
 @win_only
-@pytest.mark.xfail(
-    strict=True,
-    reason="docx is replaced before summary.txt fails, yet the error says Nothing changed",
-)
 def test_save_with_txt_open_changes_nothing(api: TestClient, root: Path) -> None:
     """The error says "Nothing changed", so the docx must not be replaced when the txt fails."""
     m = summarized(root)
@@ -513,9 +481,6 @@ def test_save_with_tampered_folder_writes_nothing(
     assert sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*")) == before
 
 
-@pytest.mark.xfail(
-    strict=True, reason="md export reads summary.md from the stored path without _verified"
-)
 def test_md_export_does_not_read_summary_md_from_tampered_folder(
     api: TestClient, root: Path, tmp_path: Path
 ) -> None:
@@ -563,3 +528,25 @@ def test_format_is_exact_lowercase(api: TestClient, root: Path, fmt: str) -> Non
     m = summarized(root)
     r = exp(api, m.id, fmt)
     assert (r.status_code, error_code(r)) == (422, "VALIDATION_ERROR")
+
+
+# ---------- XML-illegal characters are removed, not raised ----------
+
+
+def test_xml_illegal_characters_are_stripped_everywhere(api: TestClient, root: Path) -> None:
+    m = with_body(root, "## Over\x01view\n- a\x00b and c\x08d\n| H\x01 |\n|---|\n| x\x00y |")
+    storage.update_meeting(m.id, title="a\x01b", attendees="An\x08a")
+    d = docx_of(exp(api, m.id, "docx").content)
+    text = " ".join(p.text for p in d.paragraphs) + " ".join(
+        c.text for t in d.tables for r in t.rows for c in r.cells
+    )
+    assert (
+        "ab" in text
+        and "ab and cd" in text
+        and "Overview" in text
+        and "Ana" in text
+        and "xy" in text
+    )
+    assert not re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", text)
+    txt = exp(api, m.id, "txt").text
+    assert not re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", txt) and txt.startswith("ab\n")

@@ -25,6 +25,7 @@ def retry_on_permission_error[T](fn: Callable[[], T]) -> T:
 def write_text_atomic(path: Path, text: str) -> None:
     """UTF-8 with LF newlines: write a temp file next to `path`, then replace it."""
     tmp = path.with_name(path.name + ".tmp")
+    tmp.unlink(missing_ok=True)  # never write through a link someone planted here
     try:
         tmp.write_text(text, encoding="utf-8", newline="\n")
         retry_on_permission_error(lambda: os.replace(tmp, path))
@@ -36,6 +37,7 @@ def write_text_atomic(path: Path, text: str) -> None:
 def write_bytes_atomic(path: Path, data: bytes) -> None:
     """Write a temp file next to `path`, then replace it."""
     tmp = path.with_name(path.name + ".tmp")
+    tmp.unlink(missing_ok=True)  # never write through a link someone planted here
     try:
         tmp.write_bytes(data)
         retry_on_permission_error(lambda: os.replace(tmp, path))
