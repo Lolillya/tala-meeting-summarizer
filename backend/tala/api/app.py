@@ -5,6 +5,8 @@ with no extra code (only health is open; the audio route also takes `?token=`).
 Middleware, outermost first: TrustedHost, CORS, catch-all, auth, router.
 """
 
+import asyncio
+import logging
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 
@@ -12,7 +14,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from tala import config
+from tala import config, recovery
 from tala.api import (
     routes_audio,
     routes_devices,
@@ -34,6 +36,7 @@ from tala.jobs import JobRunner
 from tala.pipeline_transcribe import make_transcribe_work, on_transcribe_failed
 from tala.recording import Recorder
 
+log = logging.getLogger(__name__)
 PREFIX = "/api/v1"
 ROUTERS: tuple[APIRouter, ...] = (
     routes_health.router,
@@ -83,6 +86,14 @@ def shutdown_all(
         close_streams_and_stop(runner, hub, runner_timeout)
 
 
+def _recover_at_startup() -> None:
+    """B17. Never let a recovery problem stop Tala from starting."""
+    try:
+        recovery.recover()
+    except Exception as e:  # noqa: BLE001
+        log.error("start-up recovery failed: %s", type(e).__name__)
+
+
 def create_app(
     routers: Sequence[APIRouter] = ROUTERS,
     *,
@@ -107,6 +118,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         try:
+            await asyncio.to_thread(_recover_at_startup)  # before any route serves or job runs
             yield
         finally:
             shutdown_all(recorder, runner, hub)

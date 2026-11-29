@@ -34,7 +34,7 @@ SHOWN_FILES = (
 # Everything Tala writes into a meeting folder, with the temp names of its atomic writes.
 # Delete removes only these; anything else in the folder is the user's and stays.
 _BASE = (*SHOWN_FILES, "mic.capture.wav", "computer.capture.wav")
-_OURS = (*_BASE, *(n + ".tmp" for n in _BASE))
+OURS = (*_BASE, *(n + ".tmp" for n in _BASE))
 _STAGE_PREFIX = ".tala-deleting-"
 _FOLDER_NAME = re.compile(r"\d{4}-\d{2}-\d{2} \d{4} ")  # new_meeting_folder's "<date time> <title>"
 _TRANSCRIPT_STATES = ("transcript_ready", "writing_summary", "summary_failed", "done")
@@ -175,21 +175,25 @@ def _is_link(path: Path) -> bool:
     return path.is_symlink() or os.path.isjunction(path)
 
 
-def _verified(folder: Path, meeting: storage.Meeting) -> None:
-    """Refuse unless the stored path is a plain folder Tala made: not a link, directly under an
-    output folder (current or past), and named like Tala's folders. The path comes from the
-    database, so it is never trusted."""
+def is_tala_folder(folder: Path) -> bool:
+    """True for a plain folder Tala made: not a link, directly under an output folder (current
+    or past), and named like Tala's folders. The path comes from the database, so it is never
+    trusted. (B17 start-up recovery uses this too.)"""
     try:
         roots = {_identity(r) for r in config.allowed_roots(config.load_settings())}
-        ok = (
+        return (
             not _is_link(folder)
             and folder.is_dir()
             and _identity(folder.parent) in roots - {None}
             and _FOLDER_NAME.match(folder.name) is not None
         )
     except (OSError, ValueError):
-        ok = False
-    if not ok:
+        return False
+
+
+def _verified(folder: Path, meeting: storage.Meeting) -> None:
+    """Refuse unless `folder` passes `is_tala_folder`."""
+    if not is_tala_folder(folder):
         raise _not_ours(meeting)
 
 
@@ -221,14 +225,14 @@ def _purge(staged: Path) -> None:
     _rmdir(staged)
 
 
-def _sweep(parent: Path) -> None:
+def sweep_staging(parent: Path) -> None:
     """Finish earlier deletes that left a staging folder: only Tala-named plain files go."""
     try:
         for left in [p for p in parent.iterdir() if p.name.startswith(_STAGE_PREFIX)]:
             if _is_link(left) or not left.is_dir():
                 continue
             for p in left.iterdir():
-                if p.name in _OURS and _plain_file(os.lstat(p)):
+                if p.name in OURS and _plain_file(os.lstat(p)):
                     _unlink(p)
             _rmdir(left)  # only when empty
     except OSError:
@@ -240,7 +244,7 @@ def _stage(folder: Path, staged: Path) -> list[str]:
     them back and raise: nothing is removed."""
     moved: list[str] = []
     try:
-        for name in _OURS:
+        for name in OURS:
             src = folder / name
             try:
                 if not _plain_file(os.lstat(src)):
@@ -267,7 +271,7 @@ def _restore(folder: Path, staged: Path, moved: list[str]) -> None:
 
 
 def _delete_with_files(folder: Path, meeting_id: str) -> None:
-    _sweep(folder.parent)
+    sweep_staging(folder.parent)
     staged = folder.parent / f"{_STAGE_PREFIX}{uuid.uuid4().hex[:12]}"
     staged.mkdir()
     moved = _stage(folder, staged)
