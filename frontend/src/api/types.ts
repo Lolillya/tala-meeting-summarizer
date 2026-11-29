@@ -1,12 +1,12 @@
 /**
- * Types for what the Record screen uses, copied from docs/api-contract.md v1.0 (sections 2, 3, 4, 5).
+ * Types for what the Record screen uses, copied from docs/api-contract.md v1.1 (sections 2, 3, 4, 5).
  * A real HTTP client replaces the fake in Phase 5; the types stay as they are.
  */
 
 /** Section 3: the two tracks. "me" is the microphone, "others" is computer audio. */
 export type Track = 'me' | 'others'
 
-/** Section 2: the shape of every failed request. */
+/** Section 2: the body of every failed request. On the wire it is wrapped as `{ "error": { … } }`. */
 export interface ErrorBody {
   code: string
   message: string
@@ -36,7 +36,7 @@ export type RecordErrorCode =
 
 /** Thrown by every TalaApi method when the backend answers with an error body. */
 export class ApiError extends Error {
-  readonly code: string
+  readonly code: RecordErrorCode | string
   readonly status: number
   readonly details: Record<string, unknown>
 
@@ -129,7 +129,7 @@ export type TalaEvent =
   | { type: 'soundcheck.stopped'; data: { reason: 'timeout' | 'request' | 'recording_started' | 'error' } }
   | { type: 'recording.started'; data: { meeting_id: string; started_at: string; tracks: Track[]; warnings: ApiWarning[] } }
   | { type: 'recording.warning'; data: { meeting_id: string; warning: ApiWarning } }
-  | { type: 'recording.stopping'; data: { meeting_id: string; reason: 'user' | 'disk_full' | 'shutdown' } }
+  | { type: 'recording.stopping'; data: { meeting_id: string; reason: 'user' | 'disk_full' | 'shutdown' | 'error' } }
   | {
       type: 'recording.stopped'
       data: { meeting_id: string; duration_s: number; reason: 'user' | 'disk_full' | 'shutdown'; job_id: string | null }

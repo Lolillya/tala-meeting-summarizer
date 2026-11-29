@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, type ApiWarning, type Devices, type TalaApi, type TalaEvent } from '@api'
 import { appendLevels, EMPTY_LANES, type Lanes, type Levels } from '@/lib/lanes'
 
-export type Phase = 'idle' | 'starting' | 'recording' | 'stopping'
+// 'loading' lasts until the backend says whether a recording is already running.
+export type Phase = 'loading' | 'idle' | 'starting' | 'recording' | 'stopping'
 
 export interface Session {
   meetingId: string
@@ -29,10 +30,15 @@ export function useRecorder(api: TalaApi) {
   const [devices, setDevices] = useState<Devices | null>(null)
   const [offline, setOffline] = useState(false)
   const [form, setForm] = useState<RecordForm>(EMPTY_FORM)
-  const [phase, setPhase] = useState<Phase>('idle')
+  const [phase, setPhase] = useState<Phase>('loading')
   const [session, setSession] = useState<Session | null>(null)
   const [warnings, setWarnings] = useState<ApiWarning[]>([])
   const [startError, setStartError] = useState<ApiError | null>(null)
+  // A failed Stop: an ApiError, or 'offline' when Tala didn't answer. Shown on the Recording view only.
+  const [stopError, setStopError] = useState<ApiError | 'offline' | null>(null)
+  const [notesError, setNotesError] = useState(false)
+  // recording.stopped has arrived: the audio is saved, even if the last notes are not yet.
+  const [audioSaved, setAudioSaved] = useState(false)
   const [levels, setLevels] = useState<Levels>(NO_LEVELS)
   const [lanes, setLanes] = useState<Lanes>(EMPTY_LANES)
   const [heardOthers, setHeardOthers] = useState(false)
@@ -42,6 +48,10 @@ export function useRecorder(api: TalaApi) {
 
   const sessionRef = useRef<Session | null>(null)
   const savedNotes = useRef('')
+  const notesRef = useRef('')
+  const stopInFlight = useRef(false)
+  // Meetings whose recording.stopped has arrived, so a late start response can't bring them back.
+  const stoppedMeetings = useRef(new Set<string>())
 
   const refreshDevices = useCallback(async () => {
     try {
@@ -54,6 +64,9 @@ export function useRecorder(api: TalaApi) {
   }, [api])
 
   const begin = useCallback((next: Session, nextPhase: Phase, nextWarnings: ApiWarning[], notes: string) => {
+    if (stoppedMeetings.current.has(next.meetingId)) return
+    stopInFlight.current = nextPhase === 'stopping'
+    setAudioSaved(false)
     sessionRef.current = next
     savedNotes.current = notes
     setSession(next)
@@ -72,6 +85,7 @@ export function useRecorder(api: TalaApi) {
         if (current && !cancelled) {
           const meeting = await api.getMeeting(current.meeting_id)
           if (cancelled) return
+          notesRef.current = meeting.notes
           setForm((f) => ({ ...f, notes: meeting.notes }))
           setStoppedAfterS(current.elapsed_s)
           begin(
@@ -90,12 +104,46 @@ export function useRecorder(api: TalaApi) {
       } catch {
         if (!cancelled) setOffline(true)
       }
+      if (!cancelled) setPhase((p) => (p === 'loading' ? 'idle' : p))
       if (!cancelled) await refreshDevices()
     })()
     return () => {
       cancelled = true
     }
   }, [api, begin, refreshDevices])
+
+  // Saves the latest notes now. Resolves false (and flags notesError) when the save fails; the text stays.
+  const saveNotes = useCallback(async (): Promise<boolean> => {
+    const active = sessionRef.current
+    const notes = notesRef.current
+    if (!active || notes === savedNotes.current) return true
+    try {
+      await api.patchMeeting(active.meetingId, { notes })
+      savedNotes.current = notes
+      setNotesError(false)
+      return true
+    } catch {
+      setNotesError(true)
+      return false
+    }
+  }, [api])
+
+  // Goes back to Ready, but only once the last notes are saved, so no text is lost.
+  const finish = useCallback(async (): Promise<void> => {
+    if (!(await saveNotes())) return
+    sessionRef.current = null
+    notesRef.current = ''
+    setSession(null)
+    setPhase('idle')
+    setForm(EMPTY_FORM)
+    setLevels(NO_LEVELS)
+    setLanes(EMPTY_LANES)
+    setWarnings([])
+    setStopError(null)
+    setAudioSaved(false)
+    setSaved(true)
+    void refreshDevices()
+  }, [refreshDevices, saveNotes])
 
   // Live events.
   useEffect(() => {
@@ -120,25 +168,20 @@ export function useRecorder(api: TalaApi) {
           if (active) setStoppedAfterS(Math.round((Date.now() - Date.parse(active.startedAt)) / 1000))
           setLevels(NO_LEVELS)
           setPhase('stopping')
+          void saveNotes()
           break
         }
         case 'recording.stopped':
-          sessionRef.current = null
-          setSession(null)
-          setPhase('idle')
-          setForm(EMPTY_FORM)
-          setLevels(NO_LEVELS)
-          setLanes(EMPTY_LANES)
-          setWarnings([])
-          setSaved(true)
-          void refreshDevices()
+          stoppedMeetings.current.add(event.data.meeting_id)
+          setAudioSaved(true)
+          void finish()
           break
         default:
           break
       }
     }
     return api.subscribe(onEvent)
-  }, [api, refreshDevices])
+  }, [api, finish, saveNotes])
 
   // The sound check runs while the Record screen is idle and stops when it isn't.
   const checking = phase === 'idle' && devices !== null && !offline
@@ -163,14 +206,12 @@ export function useRecorder(api: TalaApi) {
   // Notes typed during the meeting are saved about a second after the last key.
   useEffect(() => {
     if (!session || form.notes === savedNotes.current) return
-    const id = setTimeout(() => {
-      const notes = form.notes
-      void api.patchMeeting(session.meetingId, { notes }).then(() => (savedNotes.current = notes), () => undefined)
-    }, NOTES_DEBOUNCE_MS)
+    const id = setTimeout(() => void saveNotes(), NOTES_DEBOUNCE_MS)
     return () => clearTimeout(id)
-  }, [api, session, form.notes])
+  }, [session, form.notes, saveNotes])
 
   const update = useCallback((patch: Partial<RecordForm>) => {
+    if (patch.notes !== undefined) notesRef.current = patch.notes
     setForm((f) => ({ ...f, ...patch }))
     if ('consent' in patch) setSaved(false)
   }, [])
@@ -178,8 +219,10 @@ export function useRecorder(api: TalaApi) {
   const start = useCallback(async () => {
     // Consent gates every start. The button is disabled without it, and this is the second lock.
     if (!form.consent || phase !== 'idle') return
+    notesRef.current = form.notes
     setPhase('starting')
     setStartError(null)
+    setStopError(null)
     setSaved(false)
     try {
       const r = await api.startRecording({
@@ -212,16 +255,35 @@ export function useRecorder(api: TalaApi) {
   }, [api, begin, form, phase, refreshDevices])
 
   const stop = useCallback(async () => {
+    // A second click while the first Stop is on its way does nothing.
+    if (stopInFlight.current) return
+    stopInFlight.current = true
+    setStopError(null)
+    const notesSaved = saveNotes()
     try {
       const r = await api.stopRecording()
       setStoppedAfterS(r.duration_s)
       setLevels(NO_LEVELS)
       setPhase((p) => (p === 'recording' ? 'stopping' : p))
     } catch (error) {
-      if (error instanceof ApiError) setStartError(error)
-      else setOffline(true)
+      stopInFlight.current = false
+      setStopError(error instanceof ApiError ? error : 'offline')
     }
-  }, [api])
+    await notesSaved
+  }, [api, saveNotes])
+
+  // Try again on the notes alert: save, and leave for Ready if the recording has already stopped.
+  const retryNotes = useCallback(async () => {
+    if (stoppedMeetings.current.has(sessionRef.current?.meetingId ?? '')) await finish()
+    else await saveNotes()
+  }, [finish, saveNotes])
+
+  // The notes keep failing to save: leave anyway. The user has been offered a copy first.
+  const discardNotes = useCallback(async () => {
+    savedNotes.current = notesRef.current
+    setNotesError(false)
+    await finish()
+  }, [finish])
 
   const elapsedS = phase === 'recording' ? Math.max(0, (now - Date.parse(session?.startedAt ?? '')) / 1000) : stoppedAfterS
 
@@ -233,6 +295,9 @@ export function useRecorder(api: TalaApi) {
     session,
     warnings,
     startError,
+    stopError,
+    notesError,
+    audioSaved,
     levels,
     lanes,
     heardOthers,
@@ -241,6 +306,8 @@ export function useRecorder(api: TalaApi) {
     update,
     start,
     stop,
+    retryNotes,
+    discardNotes,
     refreshDevices
   }
 }

@@ -125,6 +125,8 @@ export function createFakeApi(scenario: Scenario): FakeTalaApi {
 
   function beginStopping(): number {
     if (!current) throw fail(409, 'NOT_RECORDING')
+    // A second Stop while stopping changes nothing: no second event, no second timer.
+    if (current.state === 'stopping') return current.elapsed_s
     const id = current.meeting_id
     const durationS = Math.round((Date.now() - Date.parse(current.started_at)) / 1000)
     current = { ...current, state: 'stopping', elapsed_s: durationS }

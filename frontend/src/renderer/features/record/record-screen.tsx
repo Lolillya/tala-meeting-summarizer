@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { CircleCheck, Circle, ExternalLink, HardDrive, Loader, MicOff, Monitor, Mic, RotateCw, Settings, TriangleAlert, type LucideIcon } from 'lucide-react'
 import type { TalaApi } from '@api'
 import { Badge } from '@/components/ui/badge'
@@ -202,6 +202,13 @@ function ReadyView({ r, onOpenSettings }: { r: Recorder; onOpenSettings: () => v
 
 function RecordingView({ r }: { r: Recorder }) {
   const { session, devices } = r
+  const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const copyNotes = (): void => {
+    navigator.clipboard.writeText(r.form.notes).then(
+      () => setCopy('copied'),
+      () => setCopy('failed')
+    )
+  }
   const stopping = r.phase === 'stopping'
   const micSilent = r.warnings.some((w) => w.code === 'MIC_SILENT')
   const tracks = { me: devices?.microphone, others: devices?.computer_audio }
@@ -214,9 +221,14 @@ function RecordingView({ r }: { r: Recorder }) {
     <div className="flex h-full flex-col">
       <div className="shrink-0 px-10 pt-10">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-h1">{session?.title}</h1>
+          <h1 className="min-w-0 break-words text-h1">{session?.title}</h1>
           <div role="status">
-            {stopping ? (
+            {r.audioSaved ? (
+              <Badge variant="neutral">
+                <CircleCheck aria-hidden="true" />
+                Audio saved
+              </Badge>
+            ) : stopping ? (
               <Badge variant="neutral">
                 <Loader className="animate-spin" aria-hidden="true" />
                 Saving audio
@@ -229,10 +241,57 @@ function RecordingView({ r }: { r: Recorder }) {
             )}
           </div>
         </div>
-        <p className="mt-1 text-body text-fg-secondary">
+        <p className="mt-1 break-words text-body text-fg-secondary">
           Started {startedAt}
           {attendees ? ` · ${attendees}` : ''}
         </p>
+
+        {r.stopError ? (
+          <div className="mt-6">
+            <InlineAlert
+              icon={TriangleAlert}
+              title="Tala couldn't stop the recording"
+              action={
+                <AlertButton icon={RotateCw} onClick={() => void r.stop()}>
+                  Try again
+                </AlertButton>
+              }
+            >
+              {r.stopError === 'offline' ? "Tala isn't answering. Try again in a moment." : r.stopError.message}
+            </InlineAlert>
+          </div>
+        ) : null}
+
+        {r.notesError ? (
+          <div className="mt-6">
+            <InlineAlert
+              icon={TriangleAlert}
+              title="Tala couldn't save your notes"
+              action={
+                <div className="flex flex-wrap gap-2">
+                  <AlertButton icon={RotateCw} onClick={() => void r.retryNotes()}>
+                    Try again
+                  </AlertButton>
+                  {r.audioSaved ? (
+                    <>
+                      <Button variant="outline" onClick={copyNotes}>
+                        {copy === 'copied' ? 'Copied' : 'Copy notes'}
+                      </Button>
+                      <Button variant="ghost" onClick={() => void r.discardNotes()}>
+                        Continue without saving
+                      </Button>
+                    </>
+                  ) : null}
+                </div>
+              }
+            >
+              {r.audioSaved
+                ? 'Your audio is saved, and your notes are still here. Copy them before you leave, or try again.'
+                : 'Your notes are still here. Try again in a moment.'}
+              {copy === 'failed' ? <span className="mt-1 block">Tala couldn't copy them. Select the notes below and press Ctrl+C.</span> : null}
+            </InlineAlert>
+          </div>
+        ) : null}
 
         {micSilent && !stopping ? (
           <div className="mt-6">
@@ -254,8 +313,14 @@ function RecordingView({ r }: { r: Recorder }) {
         <section aria-label="Recording controls" className="mt-6 rounded-lg border bg-card p-6">
           <div className="flex flex-wrap items-center gap-x-10 gap-y-6">
             <div className="flex flex-col items-center text-center">
-              <RecordButton state={stopping ? 'stopping' : 'recording'} onClick={() => void r.stop()} />
-              {stopping ? <p className="mt-1 max-w-48 text-caption text-fg-muted">Saving the last seconds of audio</p> : null}
+              {r.audioSaved ? (
+                <span className="flex size-record-button items-center justify-center rounded-full bg-secondary">
+                  <CircleCheck className="size-6 text-ok-text" aria-hidden="true" />
+                </span>
+              ) : (
+                <RecordButton state={stopping ? 'stopping' : 'recording'} onClick={() => void r.stop()} />
+              )}
+              {r.audioSaved ? <p className="mt-3 text-label">Audio saved</p> : stopping ? <p className="mt-1 max-w-48 text-caption text-fg-muted">Saving the last seconds of audio</p> : null}
             </div>
 
             <div>
@@ -282,15 +347,15 @@ function RecordingView({ r }: { r: Recorder }) {
             <WhoTalking
               lanes={r.lanes}
               elapsedS={r.elapsedS}
-              hint={stopping ? 'Saving both tracks to this PC' : 'Me = your mic · Others = computer audio'}
+              hint={r.audioSaved ? 'Both tracks are saved on this PC' : stopping ? 'Saving both tracks to this PC' : 'Me = your mic · Others = computer audio'}
             />
           </div>
         </section>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-10 pb-10 pt-6">
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-10 pb-6 pt-6">
         <Label htmlFor="live-notes">Notes</Label>
-        <Textarea id="live-notes" name="notes" autoComplete="off" value={r.form.notes} className="min-h-24 flex-1" maxLength={20000} onChange={(e) => r.update({ notes: e.target.value })} />
+        <Textarea id="live-notes" name="notes" autoComplete="off" value={r.form.notes} className="min-h-16 flex-1" maxLength={20000} onChange={(e) => r.update({ notes: e.target.value })} />
       </div>
     </div>
   )
@@ -298,5 +363,7 @@ function RecordingView({ r }: { r: Recorder }) {
 
 export function RecordScreen({ api, onOpenSettings = () => undefined }: RecordScreenProps) {
   const r = useRecorder(api)
+  // Nothing until the backend says whether a recording is already running, so Ready never flashes.
+  if (r.phase === 'loading') return <div className="h-full" aria-busy="true" />
   return r.phase === 'recording' || r.phase === 'stopping' ? <RecordingView r={r} /> : <ReadyView r={r} onOpenSettings={onOpenSettings} />
 }

@@ -215,15 +215,14 @@ describe('what happens when the backend is not there', () => {
     expect(screen.queryByRole('timer')).not.toBeInTheDocument()
   })
 
-  // BUG (frontend-dev): stop() stores the error in startError, but the recording view never shows it.
-  // The user presses Stop, nothing happens, and nothing explains why. Remove `.fails` when fixed.
-  it.fails('tells the user when Stop recording fails', async () => {
+  it('tells the user when Stop recording fails', async () => {
     const api = stubApi()
     const user = await ready(api)
     await startRecording(api, user)
     api.stopRecording.mockRejectedValueOnce(new TypeError('Failed to fetch'))
     await user.click(screen.getByRole('button', { name: 'Stop recording' }))
-    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent("Tala couldn't stop the recording")
+    expect(screen.queryByText("Tala couldn't start recording")).not.toBeInTheDocument()
   })
 })
 
@@ -353,5 +352,40 @@ describe('wording', () => {
     await user.click(screen.getByRole('button', { name: 'Start recording' }))
     expect(await screen.findByRole('timer')).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('Your mic is silent')
+  })
+})
+
+describe('stop and notes edge cases', () => {
+  it('shows "Tala couldn\'t stop the recording" on the recording view, and never on the ready screen', async () => {
+    const api = stubApi()
+    const user = await ready(api)
+    await startRecording(api, user)
+    api.stopRecording.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await user.click(screen.getByRole('button', { name: 'Stop recording' }))
+    expect(await screen.findByText("Tala couldn't stop the recording")).toBeInTheDocument()
+    expect(screen.getByRole('timer')).toBeInTheDocument()
+    // The recording ends some other way: the ready screen must not show the old stop error.
+    api.emit({ type: 'recording.stopped', data: { meeting_id: MEETING.id, duration_s: 10, reason: 'user', job_id: null } })
+    expect(await screen.findByRole('checkbox', CONSENT)).toBeInTheDocument()
+    expect(screen.queryByText("Tala couldn't stop the recording")).not.toBeInTheDocument()
+  })
+
+  it('saves notes typed while it says Saving audio', async () => {
+    const api = stubApi()
+    const user = await ready(api)
+    await startRecording(api, user)
+    act(() => api.emit({ type: 'recording.stopping', data: { meeting_id: MEETING.id, reason: 'user' } }))
+    await screen.findByText('Saving audio')
+    await user.type(screen.getByLabelText('Notes'), ' late')
+    act(() => api.emit({ type: 'recording.stopped', data: { meeting_id: MEETING.id, duration_s: 10, reason: 'user', job_id: null } }))
+    await waitFor(() => expect(api.patchMeeting).toHaveBeenCalledWith(MEETING.id, { notes: expect.stringContaining('late') }))
+  })
+
+  it('does not request a summary or send anything but the recording fields', async () => {
+    const api = stubApi()
+    const user = await ready(api)
+    await user.type(screen.getByLabelText('Title'), 'Weekly')
+    await startRecording(api, user)
+    expect(Object.keys(api.startRecording.mock.calls[0][0]).sort()).toEqual(['attendees', 'consent_confirmed', 'notes', 'title'])
   })
 })
