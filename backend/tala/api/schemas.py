@@ -4,14 +4,13 @@ Computed at request time and passed in: `files`, track `size_bytes`, `active_job
 for the Claude model never shows the raw ID.
 """
 
-import re
 import unicodedata
-from typing import Any
+from typing import Any, cast
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from tala import options, storage
-from tala.storage import MeetingStatus, TrackState
+from tala.storage import MeetingStatus, Speaker, TrackState
 
 TITLE_MAX = 200
 ATTENDEES_MAX = 2_000
@@ -27,7 +26,7 @@ class MeetingError(BaseModel):
 
 
 class TrackInfo(BaseModel):
-    track: str
+    track: Speaker
     file: str
     device_name: str | None
     size_bytes: int | None
@@ -84,7 +83,7 @@ class Meeting(BaseModel):
 class TranscriptSegment(BaseModel):
     start_s: float
     end_s: float
-    speaker: str
+    speaker: Speaker
     text: str
 
 
@@ -119,17 +118,11 @@ class MeetingPatch(BaseModel):
 
 
 def model_label(model_id: str | None) -> str | None:
-    """ "Claude Sonnet 5.5" for a listed model. An unlisted ID is made readable
-    ("claude-opus-4-1-20250805" -> "Claude Opus 4.1"); the raw ID is never returned."""
+    """ "Claude Sonnet 5.5" for a listed model, plain "Claude" for any other id: the raw id is
+    never returned."""
     if not model_id:
         return None
-    for known, label in options.CLAUDE_MODELS:
-        if known == model_id:
-            return label
-    parts = re.sub(r"-\d{8}$", "", model_id.lower()).split("-")
-    words = [p.capitalize() for p in parts if re.fullmatch(r"[a-z]+", p)]
-    version = ".".join(p for p in parts if re.fullmatch(r"\d{1,2}", p))
-    return " ".join([*(words or ["Claude"]), *([version] if version else [])])
+    return dict(options.CLAUDE_MODELS).get(model_id, "Claude")
 
 
 def list_item(row: storage.MeetingListRow) -> MeetingListItem:
@@ -172,7 +165,10 @@ def transcript_view(segments: list[storage.StoredSegment], model: str | None) ->
     return Transcript(
         segments=[
             TranscriptSegment(
-                start_s=round(s.start_s, 1), end_s=round(s.end_s, 1), speaker=s.speaker, text=s.text
+                start_s=round(s.start_s, 1),
+                end_s=round(s.end_s, 1),
+                speaker=cast(Speaker, s.speaker),
+                text=s.text,
             )
             for s in segments
         ],

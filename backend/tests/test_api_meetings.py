@@ -282,8 +282,8 @@ def test_unknown_id_is_not_found(api: TestClient, method: str, suffix: str) -> N
         (None, None),
         ("", None),
         ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
-        ("claude-opus-4-1-20250805", "Claude Opus 4.1"),
-        ("claude-3-5-sonnet-20241022", "Claude Sonnet 3.5"),
+        ("claude-opus-4-1-20250805", "Claude"),
+        ("claude-3-5-sonnet-20241022", "Claude"),
         ("weird_id!!", "Claude"),
     ],
 )
@@ -535,10 +535,11 @@ def test_a_failed_cleanup_after_the_rows_are_gone_still_succeeds(
 ) -> None:
     m = seed(root, files={"mic.wav": WAV})
 
-    def locked(path: object) -> None:
+    def locked(self: object, *a: object, **k: object) -> None:
         raise PermissionError(5, "Access is denied")
 
-    monkeypatch.setattr("shutil.rmtree", locked)
+    monkeypatch.setattr(Path, "unlink", locked)
+    monkeypatch.setattr(os, "chmod", lambda *a, **k: None)
     assert api.delete(f"{M}/{m.id}").status_code == 204
     assert storage.get_meeting(m.id) is None
     assert any(p.name.startswith(".tala-deleting-") for p in root.iterdir())
@@ -551,17 +552,20 @@ def _refused(api: TestClient, m: storage.Meeting) -> None:
     assert storage.get_meeting(m.id) is not None
 
 
-def test_delete_refuses_a_folder_with_files_tala_did_not_make(api: TestClient, root: Path) -> None:
+def test_delete_keeps_files_tala_did_not_make(api: TestClient, root: Path) -> None:
     m = seed(root, files={"mic.wav": WAV, "my-notes.docx": b"mine"})
-    _refused(api, m)
+    assert api.delete(f"{M}/{m.id}").status_code == 204
     assert (Path(m.folder_path) / "my-notes.docx").read_bytes() == b"mine"
-    assert (Path(m.folder_path) / "mic.wav").exists()
+    assert not (Path(m.folder_path) / "mic.wav").exists()
+    assert storage.get_meeting(m.id) is None
 
 
-def test_delete_refuses_a_subfolder(api: TestClient, root: Path) -> None:
+def test_delete_keeps_a_subfolder(api: TestClient, root: Path) -> None:
     m = seed(root, files={"mic.wav": WAV})
     (Path(m.folder_path) / "sub").mkdir()
-    _refused(api, m)
+    assert api.delete(f"{M}/{m.id}").status_code == 204
+    assert (Path(m.folder_path) / "sub").is_dir()
+    assert not (Path(m.folder_path) / "mic.wav").exists()
 
 
 def test_delete_refuses_a_path_outside_the_output_folder(
@@ -612,7 +616,6 @@ def test_old_meetings_can_be_deleted_after_the_output_folder_changes(
     api: TestClient, root: Path, tmp_path: Path
 ) -> None:
     old = seed(root, "Old", files={"mic.wav": WAV})
-    seed(root, "Sibling")  # another meeting in the same old folder
     new_root = tmp_path / "NewRoot"
     new_root.mkdir()
     config.update_settings({"output_folder": str(new_root)})

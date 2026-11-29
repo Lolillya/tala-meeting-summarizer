@@ -44,4 +44,4 @@ def get_audio(meeting_id: str, track: str, request: Request) -> FileResponse:
     )  # a fixed name: the stored path is never joined to input
     if not path.is_file():
         raise not_found("that audio")
-    return FileResponse(path, media_type="audio/wav")
+    return FileResponse(path, media_type="audio/wav", headers={"Cache-Control": "no-store"})

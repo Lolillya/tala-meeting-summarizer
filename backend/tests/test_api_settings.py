@@ -216,3 +216,15 @@ def test_status_defaults_and_seam(client: TestClient, monkeypatch: pytest.Monkey
 def test_settings_file_stays_in_data_dir(client: TestClient) -> None:
     client.patch("/api/v1/settings", json={"your_name": "A"})
     assert str(config.settings_path()).startswith(os.environ["TALA_DATA_DIR"])
+
+
+def test_changing_the_output_folder_keeps_the_old_one_private(
+    client: TestClient, tmp_path: Path
+) -> None:
+    old = config.effective_output_folder(config.load_settings())
+    folder = tmp_path / "out"
+    folder.mkdir()
+    r = client.patch("/api/v1/settings", json={"output_folder": str(folder)})
+    assert r.status_code == 200 and "past_output_folders" not in r.json()
+    assert config.load_settings().past_output_folders == (str(old),)
+    assert "past_output_folders" not in client.get("/api/v1/settings").json()

@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 
 from tala import config, models, storage
 from tala.api.errors import ApiError, not_found
+from tala.api.locks import meeting_lock
 from tala.jobs import Job, JobErrorInfo, MeetingBusy
 from tala.pipeline_transcribe import make_transcribe_work, on_transcribe_failed
 
@@ -53,6 +54,11 @@ def transcribe_again(
     meeting_id: str, request: Request, body: TranscribeRequest | None = None
 ) -> JobStarted:
     """Allowed only in `transcription_failed` (or a stale `stopping`/`transcribing` row)."""
+    with meeting_lock:  # a delete can't slip in between the checks and the submit
+        return _start(meeting_id, request, body)
+
+
+def _start(meeting_id: str, request: Request, body: TranscribeRequest | None) -> JobStarted:
     meeting = storage.get_meeting(meeting_id)
     if meeting is None:
         raise not_found("that meeting")

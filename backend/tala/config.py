@@ -53,9 +53,11 @@ class Settings:
     claude_model: str = "claude-sonnet-5-5"
     # Where meeting folders are saved. Empty means the default (see default_output_folder).
     output_folder: str = ""
+    # Earlier output folders, kept so old meetings can still be deleted. Internal: never in the API.
+    past_output_folders: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        return {**asdict(self), "past_output_folders": list(self.past_output_folders)}
 
 
 def _env(name: str) -> str:
@@ -121,6 +123,14 @@ def _load(strict: bool) -> Settings:
         return defaults
     values: dict[str, Any] = {}
     for f in fields(Settings):
+        if f.name == "past_output_folders":
+            past = raw.get(f.name)
+            values[f.name] = (
+                tuple(p for p in past if isinstance(p, str) and p.strip() and chr(0) not in p)
+                if isinstance(past, list)
+                else ()
+            )
+            continue
         try:
             values[f.name] = options.check(f.name, raw.get(f.name, getattr(defaults, f.name)))
         except ValueError:
@@ -154,7 +164,15 @@ def save_settings(settings: Settings) -> None:
 def update_settings(changes: Mapping[str, Any]) -> Settings:
     """Load, apply `changes`, save, all under one lock. Raises if the file can't be read."""
     with _lock:
-        updated = replace(_load(strict=True), **changes)
+        current = _load(strict=True)
+        updated = replace(current, **changes)
+        old, new = effective_output_folder(current), effective_output_folder(updated)
+        if os.path.normcase(old) != os.path.normcase(new):
+            seen = {os.path.normcase(p) for p in current.past_output_folders}
+            if os.path.normcase(old) not in seen:
+                updated = replace(
+                    updated, past_output_folders=(*current.past_output_folders, str(old))
+                )
         save_settings(updated)
         return updated
 
@@ -162,6 +180,11 @@ def update_settings(changes: Mapping[str, Any]) -> Settings:
 def effective_output_folder(settings: Settings) -> Path:
     folder = settings.output_folder.strip()
     return Path(folder) if folder else default_output_folder()
+
+
+def allowed_roots(settings: Settings) -> list[Path]:
+    """Folders a meeting folder may live directly under: the current output folder and past ones."""
+    return [effective_output_folder(settings), *map(Path, settings.past_output_folders)]
 
 
 def validate_output_folder(path: Path) -> None:

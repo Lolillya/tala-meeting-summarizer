@@ -6,7 +6,7 @@ POST .../transcribe and .../summary live in `routes_transcribe` and `routes_summ
 import logging
 import os
 import re
-import shutil
+import stat
 import uuid
 from pathlib import Path
 
@@ -15,6 +15,7 @@ from fastapi import APIRouter, Request, Response
 from tala import config, storage
 from tala.api import schemas
 from tala.api.errors import ApiError, not_found
+from tala.api.locks import meeting_lock
 from tala.fsutil import retry_on_permission_error
 from tala.storage import MeetingStatus
 
@@ -30,8 +31,11 @@ SHOWN_FILES = (
     "summary.docx",
     "summary.txt",
 )
-# Everything Tala ever writes into a meeting folder (delete refuses a folder with anything else).
-_OURS = {*SHOWN_FILES, "mic.capture.wav", "computer.capture.wav"}
+# Everything Tala writes into a meeting folder, with the temp names of its atomic writes.
+# Delete removes only these; anything else in the folder is the user's and stays.
+_BASE = (*SHOWN_FILES, "mic.capture.wav", "computer.capture.wav")
+_OURS = (*_BASE, *(n + ".tmp" for n in _BASE))
+_STAGE_PREFIX = ".tala-deleting-"
 _FOLDER_NAME = re.compile(r"\d{4}-\d{2}-\d{2} \d{4} ")  # new_meeting_folder's "<date time> <title>"
 _TRANSCRIPT_STATES = ("transcript_ready", "writing_summary", "summary_failed", "done")
 
@@ -56,14 +60,21 @@ def recording_now(request: Request, meeting: storage.Meeting) -> bool:
     return meeting.status == "recording" or (live is not None and live.meeting_id == meeting.id)
 
 
+def _plain_file(st: os.stat_result) -> bool:
+    """A regular file that is not a link or other reparse point."""
+    return stat.S_ISREG(st.st_mode) and not getattr(st, "st_reparse_tag", 0)
+
+
 def folder_files(folder: str) -> dict[str, int]:
-    """The shown files that exist in the folder right now, with sizes."""
+    """The shown files that exist in the folder right now (regular files only), with sizes."""
     found: dict[str, int] = {}
     for name in SHOWN_FILES:
         try:
-            found[name] = (Path(folder) / name).stat().st_size
+            st = os.lstat(Path(folder) / name)
         except OSError:
             continue
+        if _plain_file(st):
+            found[name] = st.st_size
     return found
 
 
@@ -138,40 +149,135 @@ def _in_use() -> ApiError:
     )
 
 
-def _folder_to_delete(meeting: storage.Meeting) -> Path | None:
-    """The meeting's folder, or None if it is already gone. The path comes from the database, so
-    refuse anything that isn't a plain folder Tala made: directly under an output folder, named
-    like Tala's folders, and holding only Tala's files."""
-    folder = Path(meeting.folder_path)
-    if not os.path.lexists(folder):
-        return None
-    roots = {Path(p).parent for p in storage.folder_paths(meeting.id)}
-    roots.add(config.effective_output_folder(config.load_settings()))
+def _not_ours(meeting: storage.Meeting) -> ApiError:
+    log.warning("refusing to delete a folder that isn't one of Tala's (meeting %s)", meeting.id)
+    return ApiError(
+        "INVALID_STATE",
+        "Tala can't confirm this folder is its own, so it removed nothing.",
+        409,
+        {"status": meeting.status},
+    )
+
+
+def _identity(path: str | Path) -> tuple[int, int] | str | None:
+    """Who a folder is, whatever path names it: (device, inode), or the resolved path when the
+    file system gives no inode. None when it doesn't exist."""
     try:
-        links = folder.is_symlink() or os.path.isjunction(folder)
-        under_root = folder.resolve(strict=True).parent in {
-            r.resolve() for r in roots if r.exists()
-        }
+        st = os.stat(path)
+    except (OSError, ValueError):
+        return None
+    if st.st_ino == 0:
+        return os.path.normcase(os.path.realpath(path))
+    return (st.st_dev, st.st_ino)
+
+
+def _is_link(path: Path) -> bool:
+    return path.is_symlink() or os.path.isjunction(path)
+
+
+def _verified(folder: Path, meeting: storage.Meeting) -> None:
+    """Refuse unless the stored path is a plain folder Tala made: not a link, directly under an
+    output folder (current or past), and named like Tala's folders. The path comes from the
+    database, so it is never trusted."""
+    try:
+        roots = {_identity(r) for r in config.allowed_roots(config.load_settings())}
         ok = (
-            not links
-            and under_root
+            not _is_link(folder)
+            and folder.is_dir()
+            and _identity(folder.parent) in roots - {None}
             and _FOLDER_NAME.match(folder.name) is not None
-            and all(
-                p.name in _OURS and p.is_file() and not p.is_symlink() for p in folder.iterdir()
-            )
         )
-    except OSError:
+    except (OSError, ValueError):
         ok = False
     if not ok:
-        log.warning("refusing to delete a folder that isn't one of Tala's")
-        raise ApiError(
-            "INVALID_STATE",
-            "Tala won't delete this meeting's folder because it holds files Tala didn't make. "
-            "Nothing was removed.",
-            409,
-            {"status": meeting.status},
-        )
-    return folder
+        raise _not_ours(meeting)
+
+
+def _rmdir(path: Path) -> None:
+    try:
+        os.rmdir(path)
+    except OSError:
+        pass
+
+
+def _unlink(p: Path) -> None:
+    """Delete one file, also a read-only one. Failures are logged by type only."""
+    try:
+        try:
+            p.unlink()
+        except PermissionError:
+            os.chmod(p, stat.S_IWRITE)
+            p.unlink()
+    except OSError as e:
+        log.warning("couldn't remove a staged file: %s", type(e).__name__)
+
+
+def _purge(staged: Path) -> None:
+    try:
+        for p in staged.iterdir():
+            _unlink(p)
+    except OSError as e:
+        log.warning("couldn't list a staged folder: %s", type(e).__name__)
+    _rmdir(staged)
+
+
+def _sweep(parent: Path) -> None:
+    """Finish earlier deletes that left a staging folder: only Tala-named plain files go."""
+    try:
+        for left in [p for p in parent.iterdir() if p.name.startswith(_STAGE_PREFIX)]:
+            if _is_link(left) or not left.is_dir():
+                continue
+            for p in left.iterdir():
+                if p.name in _OURS and _plain_file(os.lstat(p)):
+                    _unlink(p)
+            _rmdir(left)  # only when empty
+    except OSError:
+        return
+
+
+def _stage(folder: Path, staged: Path) -> list[str]:
+    """Move each of Tala's regular files out of `folder` into `staged`. On any failure, move
+    them back and raise: nothing is removed."""
+    moved: list[str] = []
+    try:
+        for name in _OURS:
+            src = folder / name
+            try:
+                if not _plain_file(os.lstat(src)):
+                    continue
+                retry_on_permission_error(lambda s=src, n=name: os.rename(s, staged / n))
+            except FileNotFoundError:
+                continue
+            moved.append(name)
+    except OSError as e:
+        _restore(folder, staged, moved)
+        if isinstance(e, PermissionError):
+            raise _in_use() from None
+        raise
+    return moved
+
+
+def _restore(folder: Path, staged: Path, moved: list[str]) -> None:
+    for name in reversed(moved):
+        try:
+            os.rename(staged / name, folder / name)
+        except OSError:
+            log.error("couldn't put a meeting file back after a failed delete")
+    _rmdir(staged)
+
+
+def _delete_with_files(folder: Path, meeting_id: str) -> None:
+    _sweep(folder.parent)
+    staged = folder.parent / f"{_STAGE_PREFIX}{uuid.uuid4().hex[:12]}"
+    staged.mkdir()
+    moved = _stage(folder, staged)
+    try:
+        storage.delete_meeting(meeting_id)
+    except BaseException:
+        _restore(folder, staged, moved)
+        raise
+    _purge(staged)
+    _rmdir(folder)  # succeeds only when nothing of the user's is left in it
 
 
 @router.delete(
@@ -185,37 +291,24 @@ def _folder_to_delete(meeting: storage.Meeting) -> Path | None:
 def delete_meeting(meeting_id: str, request: Request) -> Response:
     """Busy means: recording now (live, or a `recording` row) or a queued or running job. A
     stopping, transcribing or writing_summary row with neither is stale and can be deleted.
-    Order: rename the folder to a temp name (fails when Windows holds a file, and then nothing
-    was touched), delete the rows and search entry, then remove the renamed folder."""
-    meeting = load(meeting_id)
-    if recording_now(request, meeting) or request.app.state.jobs.active_job_for(meeting_id):
-        raise busy()
-    folder = _folder_to_delete(meeting)
-    parked: Path | None = None
-    if folder is not None:
-        temp = folder.with_name(f".tala-deleting-{uuid.uuid4().hex[:12]}")
-        parked = temp
-        try:
-            retry_on_permission_error(lambda: os.rename(folder, temp))
-        except FileNotFoundError:
-            parked = None  # vanished since the check
-        except OSError:
-            raise _in_use() from None
-    try:
-        storage.delete_meeting(meeting_id)
-    except BaseException:
-        if folder is not None and parked is not None:
-            try:
-                os.rename(parked, folder)
-            except OSError:
-                log.error("couldn't put a meeting folder back after a failed delete")
-        raise
-    if parked is not None:
-        leftover = parked
-        try:
-            retry_on_permission_error(lambda: shutil.rmtree(leftover))
-        except OSError as e:
-            # The meeting is gone from Tala; a leftover hidden-name folder is harmless.
-            log.warning("couldn't remove %s: %s", leftover.name, type(e).__name__)
+
+    Only Tala's own files are removed; files the user added stay, and so does the folder. Order:
+    move Tala's files into a hidden staging folder (fails when Windows holds one, and then
+    nothing changed), delete the rows and search entry, then delete the staged files. A folder
+    another row also points at is left alone: only this meeting's rows go."""
+    with meeting_lock:  # one delete at a time, and no transcribe or summary submit in between
+        meeting = load(meeting_id)
+        if recording_now(request, meeting) or request.app.state.jobs.active_job_for(meeting_id):
+            raise busy()
+        folder = Path(meeting.folder_path)
+        me = _identity(folder)
+        if me is None:  # the folder is already gone
+            storage.delete_meeting(meeting_id)
+        elif any(_identity(p) == me for p in storage.folder_paths(meeting_id)):
+            log.warning("meeting %s shares its folder with another: rows only", meeting_id)
+            storage.delete_meeting(meeting_id)
+        else:
+            _verified(folder, meeting)
+            _delete_with_files(folder, meeting_id)
     request.app.state.hub.publish("meeting.deleted", {"meeting_id": meeting_id})
     return Response(status_code=204)

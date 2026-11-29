@@ -581,7 +581,7 @@
       },
       "delete": {
         "summary": "Delete Meeting",
-        "description": "Busy means: recording now (live, or a `recording` row) or a queued or running job. A\nstopping, transcribing or writing_summary row with neither is stale and can be deleted.\nOrder: rename the folder to a temp name (fails when Windows holds a file, and then nothing\nwas touched), delete the rows and search entry, then remove the renamed folder.",
+        "description": "Busy means: recording now (live, or a `recording` row) or a queued or running job. A\nstopping, transcribing or writing_summary row with neither is stale and can be deleted.\n\nOnly Tala's own files are removed; files the user added stay, and so does the folder. Order:\nmove Tala's files into a hidden staging folder (fails when Windows holds one, and then\nnothing changed), delete the rows and search entry, then delete the staged files. A folder\nanother row also points at is left alone: only this meeting's rows go.",
         "operationId": "delete_meeting_api_v1_meetings__meeting_id__delete",
         "parameters": [
           {
@@ -1920,6 +1920,10 @@
         "properties": {
           "track": {
             "type": "string",
+            "enum": [
+              "me",
+              "others"
+            ],
             "title": "Track"
           },
           "file": {
@@ -2104,6 +2108,10 @@
           },
           "speaker": {
             "type": "string",
+            "enum": [
+              "me",
+              "others"
+            ],
             "title": "Speaker"
           },
           "text": {

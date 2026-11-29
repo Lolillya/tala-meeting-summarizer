@@ -47,6 +47,7 @@ MeetingStatus = Literal[
     "summary_failed",
     "done",
 ]
+Speaker = Literal["me", "others"]
 TrackState = Literal["pending", "running", "done", "failed", "silent"]
 _STATUSES = get_args(MeetingStatus)
 _TRACK_STATES = get_args(TrackState)
@@ -213,7 +214,7 @@ class MeetingListRow:
 
 @dataclass(frozen=True)
 class TrackRow:
-    track: str  # "me" or "others"
+    track: Speaker
     file: str
     device_name: str | None
     state: TrackState
@@ -388,10 +389,14 @@ def _reindex(conn: sqlite3.Connection, seq: int) -> None:
     )
 
 
+_QUERY_WORDS = 32
+_QUERY_CHARS = 500
+
+
 def _match_query(q: str) -> str | None:
     """Plain words: each must match, the last as a prefix. FTS syntax in `q` has no effect."""
     q = q.encode("utf-8", "ignore").decode("utf-8").replace("\x00", "")  # no lone surrogates, NUL
-    words = [w.replace('"', '""') for w in q.split() if w.strip('"')]
+    words = [w.replace('"', '""') for w in q[:_QUERY_CHARS].split() if w.strip('"')][:_QUERY_WORDS]
     if not words:
         return None
     return " ".join(f'"{w}"' for w in words) + "*"

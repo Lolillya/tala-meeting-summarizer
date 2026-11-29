@@ -5,6 +5,7 @@ from fastapi import APIRouter, Request
 
 from tala import config, storage
 from tala.api.errors import ApiError, not_found
+from tala.api.locks import meeting_lock
 from tala.api.routes_transcribe import JobStarted
 from tala.jobs import Job, JobContext, JobErrorInfo, MeetingBusy
 from tala.pipeline_summary import make_summary_work, on_summary_failed
@@ -35,6 +36,11 @@ def _busy() -> ApiError:
     },
 )
 def write_summary(meeting_id: str, request: Request) -> JobStarted:
+    with meeting_lock:  # a delete can't slip in between the checks and the submit
+        return _start(meeting_id, request)
+
+
+def _start(meeting_id: str, request: Request) -> JobStarted:
     meeting = storage.get_meeting(meeting_id)
     if meeting is None:
         raise not_found("that meeting")

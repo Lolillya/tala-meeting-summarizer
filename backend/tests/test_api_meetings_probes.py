@@ -2,7 +2,7 @@
 """B15 QA probes: data-loss paths on delete, PATCH and search edge cases, the Meeting JSON against
 the contract, audio Range and path traversal, and `?token=` handling (also with a real uvicorn).
 
-Fixtures come from `test_api_meetings`. Tests marked xfail(strict=True) record a bug found by QA.
+Fixtures come from `test_api_meetings`.
 """
 
 import contextlib
@@ -27,7 +27,7 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 
-from tala import options, storage
+from tala import config, options, storage
 from tala.api import schemas
 from tala.api.app import create_app
 from tala.jobs import JobRunner
@@ -82,14 +82,7 @@ def patch(api: TestClient, mid: str, body: Any) -> Any:
 
 # ================================================================ delete: data loss
 
-_SHARED = pytest.mark.xfail(
-    strict=True,
-    reason="delete never checks that no other row owns the same folder: an alias path (shared row, "
-    "dot-dot, trailing dot, case, slashes, junction) renames and removes another meeting's folder",
-)
 
-
-@_SHARED
 def test_two_rows_sharing_one_folder_deleting_one_keeps_the_others_data(
     api: TestClient, root: Path
 ) -> None:
@@ -120,7 +113,6 @@ def _alias_survives(api: TestClient, a: storage.Meeting, b: storage.Meeting) -> 
     assert (Path(a.folder_path) / "mic.wav").read_bytes() == WAV, "another meeting's audio is gone"
 
 
-@_SHARED
 def test_alias_with_dotdot_segments_does_not_delete_the_real_folder(
     api: TestClient, root: Path
 ) -> None:
@@ -129,7 +121,7 @@ def test_alias_with_dotdot_segments_does_not_delete_the_real_folder(
 
 
 @only_windows
-@pytest.mark.parametrize("suffix", [pytest.param(".", marks=_SHARED), " ", ". ", "..."])
+@pytest.mark.parametrize("suffix", [".", " ", ". ", "..."])
 def test_alias_with_trailing_dots_or_spaces_does_not_delete_the_real_folder(
     api: TestClient, root: Path, suffix: str
 ) -> None:
@@ -138,7 +130,6 @@ def test_alias_with_trailing_dots_or_spaces_does_not_delete_the_real_folder(
 
 
 @only_windows
-@_SHARED
 def test_alias_with_different_case_does_not_delete_the_real_folder(
     api: TestClient, root: Path
 ) -> None:
@@ -147,7 +138,6 @@ def test_alias_with_different_case_does_not_delete_the_real_folder(
 
 
 @only_windows
-@_SHARED
 def test_alias_through_8_3_style_or_forward_slashes_does_not_delete_the_real_folder(
     api: TestClient, root: Path
 ) -> None:
@@ -161,8 +151,9 @@ def test_a_row_pointing_at_the_output_root_or_its_parent_is_refused(
     (root / "keep.txt").write_text("x")
     for path in (str(root), str(root) + os.sep, str(root.parent), str(root.parent.parent)):
         m = tampered(root, path)
-        _refused(api, m)
-    assert (root / "keep.txt").exists()
+        # the first is refused; later rows share its folder, so only their rows go
+        assert api.delete(f"{M}/{m.id}").status_code in (204, 409)
+    assert (root / "keep.txt").exists() and root.is_dir()
 
 
 @pytest.mark.parametrize("path", ["C:\\", "C:", "/", ".", "", "..", "\\\\localhost\\no-such-share"])
@@ -200,7 +191,7 @@ def test_a_junction_inside_the_root_pointing_elsewhere_is_refused(
 
 
 @only_windows
-def test_a_junction_inside_a_meeting_folder_is_refused_and_target_survives(
+def test_a_junction_inside_a_meeting_folder_is_left_alone_and_target_survives(
     api: TestClient, root: Path, tmp_path: Path
 ) -> None:
     target = tmp_path / "precious"
@@ -209,12 +200,13 @@ def test_a_junction_inside_a_meeting_folder_is_refused_and_target_survives(
     m = seed(root, files={"mic.wav": WAV})
     if not junction(Path(m.folder_path) / "sub", target):
         pytest.skip("can't make a junction here")
-    _refused(api, m)
+    assert api.delete(f"{M}/{m.id}").status_code == 204  # the junction is the user's: it stays
     assert (target / "mic.wav").read_bytes() == WAV
+    assert not (Path(m.folder_path) / "mic.wav").exists()
+    assert (Path(m.folder_path) / "sub").exists()
 
 
 @only_windows
-@_SHARED
 def test_a_meeting_whose_row_goes_through_a_junction_to_the_root_is_refused_or_safe(
     api: TestClient, root: Path, tmp_path: Path
 ) -> None:
@@ -247,7 +239,7 @@ def test_leftover_deleting_folder_is_not_a_meeting_file_or_folder_name(
     def boom(path: Any, *a: Any, **k: Any) -> None:
         raise PermissionError("locked")
 
-    monkeypatch.setattr(shutil, "rmtree", boom)
+    monkeypatch.setattr(Path, "unlink", boom)
     assert api.delete(f"{M}/{m.id}").status_code == 204
     left = [p for p in root.iterdir() if p.name.startswith(".tala-deleting-")]
     assert len(left) == 1
@@ -259,30 +251,21 @@ def test_leftover_deleting_folder_is_not_a_meeting_file_or_folder_name(
     assert all(not i["title"].startswith(".") for i in api.get(M).json()["items"])
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a failed cleanup leaves the deleted meeting's audio and transcript in a hidden "
-    ".tala-deleting-* folder that nothing retries or removes later",
-)
 def test_a_leftover_folder_is_cleaned_up_by_a_later_delete(
     api: TestClient, root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     m = seed(root, "Gone soon", files={"mic.wav": WAV})
-    real = shutil.rmtree
-    monkeypatch.setattr(shutil, "rmtree", lambda *a, **k: (_ for _ in ()).throw(PermissionError()))
-    assert api.delete(f"{M}/{m.id}").status_code == 204
-    monkeypatch.setattr(shutil, "rmtree", real)
+    with monkeypatch.context() as mp:
+        mp.setattr(Path, "unlink", lambda *a, **k: (_ for _ in ()).throw(PermissionError()))
+        mp.setattr(os, "chmod", lambda *a, **k: None)
+        assert api.delete(f"{M}/{m.id}").status_code == 204
+    assert [p for p in root.iterdir() if p.name.startswith(".tala-deleting-")] != []
     other = seed(root, "Other", files={"mic.wav": WAV})
     assert api.delete(f"{M}/{other.id}").status_code == 204
     assert [p for p in root.iterdir() if p.name.startswith(".tala-deleting-")] == []
 
 
 @only_windows
-@pytest.mark.xfail(
-    strict=True,
-    reason="a read-only file (OneDrive, a user's attribute change) makes rmtree fail: the API "
-    "answers 204 but the deleted meeting's audio stays on disk in a hidden folder",
-)
 def test_delete_removes_a_read_only_file_too(api: TestClient, root: Path) -> None:
     m = seed(root, files={"mic.wav": WAV, "transcript.txt": b"secret words"})
     os.chmod(Path(m.folder_path) / "mic.wav", stat.S_IREAD)
@@ -297,8 +280,18 @@ def test_delete_twice_and_events(api: TestClient, root: Path, hub: RecordingHub)
     assert hub.names().count("meeting.deleted") == 1
 
 
-def test_a_refused_delete_publishes_nothing(api: TestClient, root: Path, hub: RecordingHub) -> None:
-    m = seed(root, files={"mic.wav": WAV, "mine.docx": b"x"})
+def test_a_refused_delete_publishes_nothing(
+    api: TestClient, root: Path, hub: RecordingHub, tmp_path: Path
+) -> None:
+    real = tmp_path / "real"
+    real.mkdir()
+    link = root / "2026-11-24 1000 Link"
+    if not junction(link, real):
+        try:
+            link.symlink_to(real, target_is_directory=True)
+        except OSError:
+            pytest.skip("can't make a link here")
+    m = tampered(root, str(link))
     before = hub.names().count("meeting.deleted")
     assert api.delete(f"{M}/{m.id}").status_code == 409
     assert hub.names().count("meeting.deleted") == before
@@ -328,11 +321,6 @@ def test_two_deletes_at_once_one_wins_the_other_is_not_found(api: TestClient, ro
     assert storage.get_meeting(m.id) is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a second delete that checks the folder just as the first one renames it gets 409 "
-    "INVALID_STATE 'holds files Tala didn't make' (misleading); expected 204 or 404",
-)
 def test_a_delete_that_loses_the_race_for_the_folder_is_not_called_foreign_files(
     api: TestClient, root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -677,11 +665,6 @@ def test_files_list_never_shows_capture_tmp_or_hidden_files(api: TestClient, roo
     assert names == ["mic.wav", "transcript.txt", "summary.md"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="folder_files() uses stat() without is_file(): a folder named mic.wav is listed as a "
-    "file with a size",
-)
 def test_a_directory_named_like_a_shown_file_is_not_listed(api: TestClient, root: Path) -> None:
     m = seed(root)
     (Path(m.folder_path) / "mic.wav").mkdir()
@@ -1070,3 +1053,148 @@ def test_raw_dotdot_paths_never_serve_another_file(
             c.close()
             assert b"SECRET" not in body, p
             assert r.status in (400, 404, 405, 307, 308) or body in (WAV, WAV[::-1]), (p, r.status)
+
+
+# ================================================================ B15 delete redesign
+
+
+def test_a_user_file_and_a_user_folder_survive_with_the_folder(api: TestClient, root: Path) -> None:
+    m = seed(root, files={"mic.wav": WAV, "mic.wav.tmp": b"t", "mine.docx": b"mine"})
+    (Path(m.folder_path) / "sub").mkdir()
+    assert api.delete(f"{M}/{m.id}").status_code == 204
+    left = sorted(p.name for p in Path(m.folder_path).iterdir())
+    assert left == ["mine.docx", "sub"]
+    assert [p.name for p in root.iterdir()] == [Path(m.folder_path).name]  # no staging left
+    assert storage.get_meeting(m.id) is None
+
+
+def test_two_rows_on_one_folder_delete_rows_only_and_touch_no_files(
+    api: TestClient, root: Path
+) -> None:
+    a = seed(root, "A", files={"mic.wav": WAV, "transcript.txt": b"hello"})
+    b = storage.create_meeting(
+        title="B",
+        folder=Path(a.folder_path),
+        started_at=STARTED,
+        consent_confirmed_at=STARTED,
+        status="done",
+    )
+    assert api.delete(f"{M}/{b.id}").status_code == 204
+    assert storage.get_meeting(b.id) is None and storage.get_meeting(a.id) is not None
+    assert sorted(p.name for p in Path(a.folder_path).iterdir()) == ["mic.wav", "transcript.txt"]
+    assert api.delete(f"{M}/{a.id}").status_code == 204  # now it is the only owner
+    assert list(root.iterdir()) == []
+
+
+def test_a_directory_named_like_a_tala_file_is_not_moved(api: TestClient, root: Path) -> None:
+    m = seed(root, files={"transcript.txt": b"t"})
+    (Path(m.folder_path) / "mic.wav").mkdir()
+    assert api.delete(f"{M}/{m.id}").status_code == 204
+    assert (Path(m.folder_path) / "mic.wav").is_dir()
+    assert not (Path(m.folder_path) / "transcript.txt").exists()
+
+
+def test_a_failed_move_puts_every_moved_file_back(
+    api: TestClient, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m = seed(root, files={"mic.wav": WAV, "computer.wav": WAV, "transcript.txt": b"t"})
+    real = os.rename
+
+    def flaky(src: Any, dst: Any) -> None:
+        if Path(src).name == "transcript.txt" and ".tala-deleting-" in str(dst):
+            raise PermissionError(32, "in use")
+        real(src, dst)
+
+    monkeypatch.setattr(os, "rename", flaky)
+    r = api.delete(f"{M}/{m.id}")
+    assert r.status_code == 409 and error_code(r) == "FILE_IN_USE"
+    assert sorted(p.name for p in Path(m.folder_path).iterdir()) == [
+        "computer.wav",
+        "mic.wav",
+        "transcript.txt",
+    ]
+    assert [p.name for p in root.iterdir()] == [Path(m.folder_path).name]
+    assert storage.get_meeting(m.id) is not None
+
+
+def test_another_os_error_while_moving_is_a_500_and_puts_files_back(
+    api: TestClient, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m = seed(root, files={"mic.wav": WAV, "transcript.txt": b"t"})
+    real = os.rename
+
+    def broken(src: Any, dst: Any) -> None:
+        if Path(src).name == "transcript.txt":
+            raise OSError(5, "I/O error")
+        real(src, dst)
+
+    monkeypatch.setattr(os, "rename", broken)
+    assert api.delete(f"{M}/{m.id}").status_code == 500
+    assert (Path(m.folder_path) / "mic.wav").exists()
+    assert [p.name for p in root.iterdir()] == [Path(m.folder_path).name]
+
+
+def test_the_sweep_leaves_a_users_file_in_a_leftover_folder(api: TestClient, root: Path) -> None:
+    left = root / ".tala-deleting-abc123"
+    left.mkdir()
+    (left / "mic.wav").write_bytes(WAV)
+    (left / "mine.txt").write_text("mine")
+    m = seed(root, files={"mic.wav": WAV})
+    assert api.delete(f"{M}/{m.id}").status_code == 204
+    assert [p.name for p in left.iterdir()] == ["mine.txt"]
+
+
+def test_the_last_meeting_in_an_old_output_folder_can_still_be_deleted(
+    api: TestClient, root: Path, tmp_path: Path
+) -> None:
+    old = seed(root, "Old", files={"mic.wav": WAV})
+    new_root = tmp_path / "NewRoot"
+    new_root.mkdir()
+    config.update_settings({"output_folder": str(new_root)})
+    assert api.delete(f"{M}/{old.id}").status_code == 204
+    assert not Path(old.folder_path).exists()
+
+
+def test_a_transcribe_submit_waits_for_the_meeting_lock(api: TestClient, root: Path) -> None:
+    """A delete holds the lock, so a submit racing it is refused or happens fully before."""
+    from tala.api.locks import meeting_lock
+
+    m = seed(root, status="transcription_failed", files={"mic.wav": WAV})
+    results: list[Any] = []
+    t = threading.Thread(target=lambda: results.append(api.post(f"{M}/{m.id}/transcribe")))
+    with meeting_lock:
+        t.start()
+        t.join(0.3)
+        assert t.is_alive() and results == []  # waiting on the lock
+        storage.delete_meeting(m.id)  # the delete won
+    t.join(10)
+    assert results[0].status_code == 404
+
+
+def test_a_summary_submit_waits_for_the_meeting_lock(
+    api: TestClient, root: Path, fake_claude: Any
+) -> None:
+    from tala.api.locks import meeting_lock
+
+    m = seed(root, status="transcript_ready")
+    storage.replace_segments(m.id, [storage.StoredSegment(1, 2, "me", "hello")])
+    results: list[Any] = []
+    t = threading.Thread(target=lambda: results.append(api.post(f"{M}/{m.id}/summary")))
+    with meeting_lock:
+        t.start()
+        t.join(0.3)
+        assert t.is_alive() and results == []
+        storage.delete_meeting(m.id)
+    t.join(10)
+    assert results[0].status_code == 404
+
+
+def test_audio_is_never_cached(api: TestClient, root: Path) -> None:
+    m = seed(root, files={"mic.wav": WAV})
+    assert api.get(f"{M}/{m.id}/audio/me").headers["cache-control"] == "no-store"
+
+
+def test_a_search_is_capped_in_words_and_characters() -> None:
+    many = storage._match_query(" ".join(f"w{i}" for i in range(100))) or ""
+    assert many.count('"w') == 32
+    assert len(storage._match_query("a" * 5000) or "") <= 500 + 4

@@ -17,6 +17,7 @@ def test_defaults_on_first_run() -> None:
         "language": None,
         "claude_model": "claude-sonnet-5-5",
         "output_folder": "",
+        "past_output_folders": [],
     }
     assert not config.settings_path().exists()
 
@@ -137,3 +138,25 @@ def test_session_token_and_origin(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TALA_ALLOWED_ORIGIN", "app://tala")
     assert config.session_token() == tok
     assert config.allowed_origin() == "app://tala"
+
+
+def test_changing_the_output_folder_remembers_the_old_one_once(tmp_path: Path) -> None:
+    a, b = tmp_path / "a", tmp_path / "b"
+    config.update_settings({"output_folder": str(a)})
+    assert config.load_settings().past_output_folders == (str(config.default_output_folder()),)
+    config.update_settings({"output_folder": str(b)})
+    config.update_settings({"output_folder": str(a)})
+    config.update_settings({"output_folder": str(b)})
+    past = config.load_settings().past_output_folders
+    assert past == (str(config.default_output_folder()), str(a), str(b))
+    config.update_settings({"your_name": "Ana"})  # no folder change: nothing added
+    assert config.load_settings().past_output_folders == past
+    assert set(map(str, config.allowed_roots(config.load_settings()))) == {*past}
+
+
+def test_garbage_past_folders_are_ignored() -> None:
+    config.settings_path().parent.mkdir(parents=True)
+    config.settings_path().write_text(json.dumps({"past_output_folders": [1, "", "C:/x"]}))
+    assert config.load_settings().past_output_folders == ("C:/x",)
+    config.settings_path().write_text(json.dumps({"past_output_folders": "oops"}))
+    assert config.load_settings().past_output_folders == ()
