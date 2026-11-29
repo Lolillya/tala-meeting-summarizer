@@ -58,7 +58,9 @@ _STOP_DEFAULT = "Claude couldn't finish the summary. Your transcript is saved. T
 
 _UNSET = {"unassigned", "not stated"}
 
-API_KEY_MISSING_MESSAGE = "Add your Claude API key in Settings to write a summary."
+API_KEY_MISSING_MESSAGE = (
+    "Set ANTHROPIC_API_KEY in your Windows environment variables, then restart Tala."
+)
 
 
 class SummaryError(Exception):
