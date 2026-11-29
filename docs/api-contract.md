@@ -409,7 +409,7 @@ Only one recording can run at a time.
 
 **Edit details (`PATCH`).** Allowed in every status, including during the recording (live notes). An empty `title` becomes "Meeting". Limits: title 200 characters, attendees 2,000, notes 20,000. The search entry is updated. The **meeting folder is not renamed** (Windows locks files that are open, and the audio may be playing), and the summary isn't changed (the UI says "Use Regenerate summary to update it").
 
-**Delete.** Refused with `MEETING_BUSY` while the meeting is recording, stopping, transcribing or writing its summary. If Windows has a file open (`FILE_IN_USE`), nothing is removed. The frontend must stop playing that meeting's audio and confirm with the user first.
+**Delete.** Removes the meeting, its rows and search entry, and Tala's own files (audio, transcript, summary files); if the folder also holds files Tala didn't create, those files and the folder are kept. Refused with `MEETING_BUSY` while the meeting is recording, stopping, transcribing or writing its summary. If Windows has a file open (`FILE_IN_USE`), nothing is removed. The frontend must stop playing that meeting's audio and confirm with the user first.
 
 **Transcript.** `INVALID_STATE` until the transcript exists (status `transcript_ready`, `writing_summary`, `summary_failed` or `done`).
 

@@ -8,12 +8,17 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel, ConfigDict
 
 from tala import config
-from tala.api.app import create_app
+from tala.api import routes_audio
+from tala.api.app import ROUTERS, create_app
 from tala.api.errors import ApiError
 
 TOKEN = "t" * 40
 ORIGIN = "app://tala"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
+
+
+# The tests below add a stub audio route; the real one (B15) would answer first.
+STUB_ROUTERS = [r for r in ROUTERS if r is not routes_audio.router]
 
 
 class Body(BaseModel):
@@ -25,7 +30,7 @@ class Body(BaseModel):
 def app(monkeypatch: pytest.MonkeyPatch) -> FastAPI:
     monkeypatch.setenv("TALA_SESSION_TOKEN", TOKEN)
     monkeypatch.setenv("TALA_ALLOWED_ORIGIN", ORIGIN)
-    app = create_app()
+    app = create_app(STUB_ROUTERS)
 
     @app.get("/api/v1/_plain")
     def plain() -> dict[str, bool]:

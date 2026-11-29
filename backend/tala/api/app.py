@@ -14,10 +14,12 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from tala import config
 from tala.api import (
+    routes_audio,
     routes_devices,
     routes_events,
     routes_health,
     routes_jobs,
+    routes_meetings,
     routes_models,
     routes_recording,
     routes_settings,
@@ -40,6 +42,8 @@ ROUTERS: tuple[APIRouter, ...] = (
     routes_devices.router,
     routes_recording.router,
     routes_models.router,
+    routes_meetings.router,
+    routes_audio.router,
     routes_transcribe.router,
     routes_summary.router,
 )

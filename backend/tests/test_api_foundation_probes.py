@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel, ConfigDict
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from tala.api import routes_health
+from tala.api import routes_audio, routes_health
 from tala.api.app import ROUTERS, create_app
 
 TOKEN = "t" * 40
@@ -34,11 +34,15 @@ def dep_boom() -> None:
     raise RuntimeError(f"bad key {FAKE_KEY}")
 
 
+# The tests below add a stub audio route; the real one (B15) would answer first.
+STUB_ROUTERS = [r for r in ROUTERS if r is not routes_audio.router]
+
+
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setenv("TALA_SESSION_TOKEN", TOKEN)
     monkeypatch.setenv("TALA_ALLOWED_ORIGIN", ORIGIN)
-    app: FastAPI = create_app()
+    app: FastAPI = create_app(STUB_ROUTERS)
 
     @app.get("/api/v1/_plain")
     def plain() -> dict[str, bool]:

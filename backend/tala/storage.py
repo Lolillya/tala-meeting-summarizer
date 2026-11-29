@@ -480,6 +480,13 @@ def list_meetings(q: str | None = None, status: str | None = None) -> list[Meeti
     ]
 
 
+def folder_paths(exclude_id: str | None = None) -> list[str]:
+    """Every stored `folder_path`, except one meeting's (B15's delete check)."""
+    with _read() as conn:
+        rows = conn.execute("SELECT folder_path FROM meetings WHERE id IS NOT ?", (exclude_id,))
+        return [r[0] for r in rows]
+
+
 def update_meeting(meeting_id: str, **changes: Any) -> Meeting | None:
     """Set the named columns (see `_UPDATABLE`); `error=None` clears it. None if no such meeting.
 
