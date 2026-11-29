@@ -162,12 +162,6 @@ def test_click_during_a_transcribe_job_is_refused(
     assert updates(hub) == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="route writes writing_summary + clears error + publishes meeting.updated BEFORE "
-    "submit(unless_busy), so a click that loses the race still changes the row "
-    "(routes_summary.py:62-64); design says MeetingBusy writes nothing",
-)
 def test_a_click_that_loses_the_race_writes_nothing(
     tmp_path: Path,
     api: TestClient,
@@ -307,11 +301,6 @@ def test_notes_attendees_title_and_speech_stay_inside_the_user_message(
     assert content.index("<notes>") < content.index("</notes>") < content.index("<transcript>")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="title and attendees are put in the user message without escaping "
-    "(summary.py build_user_message): a closing delimiter in them is passed through",
-)
 @pytest.mark.parametrize("field", ["title", "attendees"])
 def test_title_and_attendees_cannot_forge_a_closing_delimiter(
     tmp_path: Path, api: TestClient, hub: RecordingHub, fake_claude: FakeAnthropic, field: str
@@ -334,12 +323,6 @@ def test_the_transcript_sent_is_the_transcript_txt_content(
     assert sent == on_disk.strip()  # only the final newline differs (build_user_message strips)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="segments that exist but hold only blank text still pass the 'no transcript' check: "
-    "format_transcript adds '[00:01] Me:' prefixes, so .strip() is never empty "
-    "(pipeline_summary.py:60) and a paid call is made on nothing",
-)
 def test_all_blank_segments_make_no_claude_call(
     tmp_path: Path, api: TestClient, hub: RecordingHub, fake_claude: FakeAnthropic
 ) -> None:
@@ -548,7 +531,7 @@ def test_header_without_attendees_with_emoji_and_special_characters(
 
 @pytest.mark.parametrize(
     ("duration", "length"),
-    [(7200, "**Length:** 2 h 0 min"), (4320, "**Length:** 1 h 12 min"), (30, "under 1 min")],
+    [(7200, "**Length:** 2 h"), (4320, "**Length:** 1 h 12 min"), (30, "under 1 min")],
 )
 def test_header_length_wording(
     tmp_path: Path,
@@ -558,11 +541,11 @@ def test_header_length_wording(
     duration: int,
     length: str,
 ) -> None:
-    """'2 h 0 min' is what fmt_duration gives for a whole number of hours (nit: '2 h' reads
-    better); this pins the current behaviour."""
+    """A whole number of hours reads '2 h', not '2 h 0 min'."""
     m, folder = seed(tmp_path, duration=duration)
     post(api, hub, m.id)
-    assert length in (folder / "summary.md").read_text(encoding="utf-8")
+    text = (folder / "summary.md").read_text(encoding="utf-8")
+    assert length in text and " 0 min" not in text
 
 
 def test_unknown_duration_leaves_out_the_length_line(

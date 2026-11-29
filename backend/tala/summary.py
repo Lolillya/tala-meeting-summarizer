@@ -58,6 +58,8 @@ _STOP_DEFAULT = "Claude couldn't finish the summary. Your transcript is saved. T
 
 _UNSET = {"unassigned", "not stated"}
 
+API_KEY_MISSING_MESSAGE = "Add your Claude API key in Settings to write a summary."
+
 
 class SummaryError(Exception):
     """A summary step failed. `code` is a contract error code; `message` is plain language."""
@@ -78,7 +80,9 @@ def build_user_message(
     transcript: str, title: str = "", date: str = "", attendees: str = "", notes: str = ""
 ) -> str:
     parts: list[str] = []
-    transcript, notes = _defang(transcript), _defang(notes)
+    transcript, notes, title, attendees = (
+        _defang(x) for x in (transcript, notes, title, attendees)
+    )
     if title:
         parts.append(f"Meeting title: {title}")
     if date:
@@ -132,10 +136,7 @@ def generate_summary(
 ) -> str:
     """One Claude call with text only. Returns the summary body (starts with "## Overview")."""
     if not config.api_key_set():
-        raise SummaryError(
-            "API_KEY_MISSING",
-            "Add your Claude API key to write a summary. Your transcript is saved.",
-        )
+        raise SummaryError("API_KEY_MISSING", API_KEY_MISSING_MESSAGE)
     try:
         # max_retries=0 so the 180 s timeout is the real wait; the user presses Try again.
         client = anthropic.Anthropic(timeout=TIMEOUT_S, max_retries=0)
@@ -181,7 +182,9 @@ def fmt_duration(seconds: float) -> str:
     if mins < 1:
         return "under 1 min"
     h, m = divmod(mins, 60)
-    return f"{h} h {m} min" if h else f"{m} min"
+    if not h:
+        return f"{m} min"
+    return f"{h} h {m} min" if m else f"{h} h"
 
 
 def summary_header(

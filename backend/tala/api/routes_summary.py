@@ -6,8 +6,10 @@ from fastapi import APIRouter, Request
 from tala import config, storage
 from tala.api.errors import ApiError, not_found
 from tala.api.routes_transcribe import JobStarted
-from tala.jobs import Job, JobErrorInfo, MeetingBusy
+from tala.jobs import Job, JobContext, JobErrorInfo, MeetingBusy
 from tala.pipeline_summary import make_summary_work, on_summary_failed
+from tala.storage import MeetingStatus
+from tala.summary import API_KEY_MISSING_MESSAGE
 
 router = APIRouter()
 
@@ -44,7 +46,8 @@ def write_summary(meeting_id: str, request: Request) -> JobStarted:
         raise _busy()
     if meeting.status in _LIVE:
         raise _busy()
-    if meeting.status not in _ALLOWED or not storage.get_segments(meeting_id):
+    segments = storage.get_segments(meeting_id)
+    if meeting.status not in _ALLOWED or not any(s.text.strip() for s in segments):
         raise ApiError(
             "INVALID_STATE",
             "Tala can write a summary once the transcript is ready.",
@@ -52,11 +55,7 @@ def write_summary(meeting_id: str, request: Request) -> JobStarted:
             {"status": meeting.status},
         )
     if not config.api_key_set():
-        raise ApiError(
-            "API_KEY_MISSING",
-            "Add your Claude API key in Settings to write a summary. Your transcript is saved.",
-            409,
-        )
+        raise ApiError("API_KEY_MISSING", API_KEY_MISSING_MESSAGE, 409)
     settings = config.load_settings()
     publish = state.hub.publish
 
@@ -64,18 +63,19 @@ def write_summary(meeting_id: str, request: Request) -> JobStarted:
         on_summary_failed(job, error)
         publish("meeting.updated", {"meeting_id": meeting_id, "status": "summary_failed"})
 
-    work = make_summary_work(meeting_id, settings)
-    # Set the status first: a job that fails at once must not be overwritten afterwards.
-    storage.update_meeting(meeting_id, status="writing_summary", error=None)
-    publish("meeting.updated", {"meeting_id": meeting_id, "status": "writing_summary"})
+    inner = make_summary_work(meeting_id, settings)
+
+    def work(ctx: JobContext) -> MeetingStatus | None:
+        # Written here, not before submit(): a click that loses the race (MeetingBusy)
+        # must leave the row and the event stream untouched.
+        storage.update_meeting(meeting_id, status="writing_summary", error=None)
+        publish("meeting.updated", {"meeting_id": meeting_id, "status": "writing_summary"})
+        return inner(ctx)
+
     try:
         job = state.jobs.submit(
             "summary", work, meeting_id=meeting_id, on_failed=on_failed, unless_busy=True
         )
-    except MeetingBusy:
-        raise _busy() from None  # the winner owns the status
-    except RuntimeError:  # the runner is shut down: put the meeting back as it was
-        storage.update_meeting(meeting_id, status=meeting.status, error=meeting.error)
-        publish("meeting.updated", {"meeting_id": meeting_id, "status": meeting.status})
+    except (MeetingBusy, RuntimeError):  # busy, or the runner is shut down
         raise _busy() from None
     return JobStarted(job_id=job.id)

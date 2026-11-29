@@ -184,6 +184,7 @@
 - **Risks addressed:** long transcription, Whisper out of memory, summary only on request.
 
 ### B14. Summary job
+- **Status:** done 2026-11-29 (1270 tests total). `POST /meetings/{id}/summary` checks not found → busy → state (incl. blank transcript) → API key, then `submit(unless_busy)`; the job itself writes `writing_summary` when it starts (a losing click changes nothing). Transcript sent to Claude = `format_transcript(get_segments())` (same text as `transcript.txt`); B15 GET transcript and B16 txt export use the same path. A reply that arrives during shutdown is still saved. `summary.md` is restored if the SQLite update fails. Shared constants: `jobs.SUMMARY_INTERRUPTED_MESSAGE` (B17), `summary.API_KEY_MISSING_MESSAGE`.
 - **Depends on:** B6, B13.
 - **Files:** `backend/tala/pipeline_summary.py`, routes per v1.0, `backend/tests/test_summary_job.py`.
 - **Reuses:** `summarize_meeting` 632–642.

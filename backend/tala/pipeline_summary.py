@@ -12,17 +12,17 @@ writes SQLite.
 
 import datetime as dt
 import logging
+import shutil
 from pathlib import Path
 
 from tala import config, storage, summary, transcription
 from tala.audio_files import is_disk_full
 from tala.fsutil import write_text_atomic
-from tala.jobs import Job, JobContext, JobError, JobErrorInfo, Work
+from tala.jobs import SUMMARY_INTERRUPTED_MESSAGE, Job, JobContext, JobError, JobErrorInfo, Work
 from tala.storage import MeetingStatus
 
 log = logging.getLogger(__name__)
 
-_INTERRUPTED = "Tala closed before the summary was finished. Your transcript is safe. Try again."
 _MISSING = "Tala couldn't find this meeting."
 _NO_TRANSCRIPT = "This meeting has no transcript to summarize."
 _DISK_FULL = "This PC ran out of space while saving the summary. Free up space, then try again."
@@ -31,7 +31,7 @@ _SAVE_FAILED = "Tala couldn't save the summary. Your transcript is safe. Try aga
 
 
 def _interrupted() -> JobError:
-    return JobError("SUMMARY_INTERRUPTED", _INTERRUPTED)
+    return JobError("SUMMARY_INTERRUPTED", SUMMARY_INTERRUPTED_MESSAGE)
 
 
 def _local_date(started_at: str) -> str:
@@ -56,9 +56,10 @@ def _run(ctx: JobContext, meeting_id: str, model: str, your_name: str) -> Meetin
     meeting = storage.get_meeting(meeting_id)
     if meeting is None:
         raise JobError("INTERNAL_ERROR", _MISSING)
-    text = transcription.format_transcript(storage.get_segments(meeting_id))
-    if not text.strip():
+    segments = storage.get_segments(meeting_id)
+    if not any(s.text.strip() for s in segments):
         raise JobError("INTERNAL_ERROR", _NO_TRANSCRIPT)
+    text = transcription.format_transcript(segments)
     ctx.update(stage="writing_summary")
     if ctx.cancelled:
         raise _interrupted()
@@ -75,26 +76,45 @@ def _run(ctx: JobContext, meeting_id: str, model: str, your_name: str) -> Meetin
         )
     except summary.SummaryError as e:
         raise JobError(e.code, e.message, dict(e.details)) from None  # no cause: it holds headers
-    if ctx.cancelled:  # Tala is closing: keep the old summary, the user can try again
-        raise _interrupted()
+    # No cancel check here: the call is paid for, so a shutdown must not throw the result away.
     header = summary.summary_header(meeting.title, date, meeting.duration_s or 0, meeting.attendees)
+    path = Path(meeting.folder_path) / "summary.md"
     try:
-        write_text_atomic(Path(meeting.folder_path) / "summary.md", header + "\n" + body)
+        old = path.read_bytes() if path.exists() else None
+    except OSError:
+        old = None
+    try:
+        write_text_atomic(path, header + "\n" + body)
     except OSError as e:
         if is_disk_full(e):
-            raise JobError("DISK_FULL", _DISK_FULL) from None
+            try:
+                free = shutil.disk_usage(path.parent).free
+            except OSError:
+                free = 0
+            raise JobError("DISK_FULL", _DISK_FULL, {"free_bytes": free}) from None
         log.error("saving summary.md failed: %s", type(e).__name__)
         msg = _LOCKED if isinstance(e, PermissionError) else _SAVE_FAILED
         raise JobError("INTERNAL_ERROR", msg) from None
-    storage.update_meeting(
-        meeting_id,
-        status="done",
-        error=None,
-        summary_markdown=body,
-        summary_model=model,
-        summary_written_at=storage.utc_now_iso(),
-        actions_missing_owner_or_due=summary.count_actions_missing_owner_or_due(body),
-    )
+    try:
+        storage.update_meeting(
+            meeting_id,
+            status="done",
+            error=None,
+            summary_markdown=body,
+            summary_model=model,
+            summary_written_at=storage.utc_now_iso(),
+            actions_missing_owner_or_due=summary.count_actions_missing_owner_or_due(body),
+        )
+    except Exception:
+        # Keep summary.md and SQLite in step: put the old file back before failing.
+        try:
+            if old is None:
+                path.unlink(missing_ok=True)
+            else:
+                path.write_bytes(old)
+        except OSError:
+            log.error("restoring summary.md failed")
+        raise
     return "done"
 
 

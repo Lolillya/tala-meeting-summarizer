@@ -331,7 +331,7 @@ def test_cancel_before_the_call_is_interrupted(
     assert e.value.code == "SUMMARY_INTERRUPTED" and fake_claude.messages.calls == []
 
 
-def test_cancel_during_the_call_discards_the_result(
+def test_cancel_during_the_call_still_saves_the_paid_result(
     tmp_path: Path,
     api: TestClient,
     hub: RecordingHub,
@@ -349,11 +349,11 @@ def test_cancel_during_the_call_discards_the_result(
 
     fake_claude.messages.create = create  # type: ignore[method-assign]
     _, ended = post(api, hub, m.id)
-    assert ended == "job.failed"
+    assert ended == "job.done"
     got = get(m.id)
-    assert got.error and got.error["code"] == "SUMMARY_INTERRUPTED"
-    assert got.status == "summary_failed" and got.summary_markdown == OLD
-    assert not (tmp_path / "meeting" / "summary.md").exists()
+    assert got.status == "done" and got.error is None
+    assert got.summary_markdown == SUMMARY_MD.strip()
+    assert (tmp_path / "meeting" / "summary.md").exists()
 
 
 def test_disk_full_while_saving_keeps_the_old_file(
@@ -375,11 +375,12 @@ def test_disk_full_while_saving_keeps_the_old_file(
     post(api, hub, m.id)
     got = get(m.id)
     assert got.error and got.error["code"] == "DISK_FULL" and got.summary_markdown == OLD
+    assert isinstance(got.error["details"]["free_bytes"], int)
     assert path.read_text(encoding="utf-8") == "old file"
     assert not list((tmp_path / "meeting").glob("*.tmp"))
 
 
-def test_shut_down_runner_restores_the_status(
+def test_shut_down_runner_leaves_the_row_untouched(
     tmp_path: Path,
     api: TestClient,
     hub: RecordingHub,
@@ -395,4 +396,65 @@ def test_shut_down_runner_restores_the_status(
     assert r.status_code == 409 and r.json()["error"]["code"] == "MEETING_BUSY"
     got = get(m.id)
     assert got.status == "summary_failed" and got.error and got.error["message"] == "old"
-    assert updates(hub)[-1] == "summary_failed" and fake_claude.messages.calls == []
+    assert updates(hub) == [] and fake_claude.messages.calls == []
+
+
+@pytest.mark.parametrize("had_file", [True, False])
+def test_failed_sqlite_update_puts_summary_md_back(
+    tmp_path: Path,
+    api: TestClient,
+    hub: RecordingHub,
+    fake_claude: FakeAnthropic,
+    monkeypatch: pytest.MonkeyPatch,
+    had_file: bool,
+) -> None:
+    m = make_meeting(tmp_path, status="done")
+    path = tmp_path / "meeting" / "summary.md"
+    if had_file:
+        path.write_bytes(b"old file")
+    real = storage.update_meeting
+
+    def boom(meeting_id: str, **kw: Any) -> Any:
+        if kw.get("status") == "done":
+            raise RuntimeError("db locked")
+        return real(meeting_id, **kw)
+
+    monkeypatch.setattr(storage, "update_meeting", boom)
+    _, ended = post(api, hub, m.id)
+    assert ended == "job.failed"
+    assert (path.read_bytes() == b"old file") if had_file else not path.exists()
+
+
+@pytest.mark.parametrize("status", ["summary_failed", "done"])
+def test_no_key_is_api_key_missing_on_failed_and_done(
+    tmp_path: Path,
+    api: TestClient,
+    fake_claude: FakeAnthropic,
+    monkeypatch: pytest.MonkeyPatch,
+    status: storage.MeetingStatus,
+) -> None:
+    m = make_meeting(tmp_path, status=status)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    r = api.post(URL.format(m.id))
+    assert r.status_code == 409 and r.json()["error"]["code"] == "API_KEY_MISSING"
+    assert get(m.id).status == status and fake_claude.messages.calls == []
+
+
+def test_busy_beats_no_key(
+    tmp_path: Path, api: TestClient, runner: JobRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m = make_meeting(tmp_path, status="writing_summary")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(runner, "active_job_for", lambda _id: object())
+    r = api.post(URL.format(m.id))
+    assert r.status_code == 409 and r.json()["error"]["code"] == "MEETING_BUSY"
+
+
+def test_blank_segments_are_invalid_state(
+    tmp_path: Path, api: TestClient, fake_claude: FakeAnthropic
+) -> None:
+    m = make_meeting(tmp_path, segs=False)
+    storage.replace_segments(m.id, [storage.StoredSegment(1.0, 2.0, "me", "  ")])
+    r = api.post(URL.format(m.id))
+    assert r.status_code == 409 and r.json()["error"]["code"] == "INVALID_STATE"
+    assert fake_claude.messages.calls == []

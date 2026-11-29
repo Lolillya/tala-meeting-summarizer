@@ -323,7 +323,7 @@ def test_header_collapses_whitespace() -> None:
 
 
 @pytest.mark.parametrize(
-    ("secs", "out"), [(10, "under 1 min"), (60, "1 min"), (3600, "1 h 0 min"), (4320, "1 h 12 min")]
+    ("secs", "out"), [(10, "under 1 min"), (60, "1 min"), (3600, "1 h"), (4320, "1 h 12 min")]
 )
 def test_fmt_duration(secs: int, out: str) -> None:
     assert summary.fmt_duration(secs) == out

@@ -60,6 +60,9 @@ INTERNAL_MESSAGE = (
     "Something went wrong inside Tala. Your recordings and notes are safe. Try again."
 )
 ABANDONED_MESSAGE = "Tala closed before this could finish. Your recordings and notes are safe."
+SUMMARY_INTERRUPTED_MESSAGE = (
+    "Tala closed before the summary was finished. Your transcript is safe. Try again."
+)
 _INTERRUPTED: dict[str, tuple[str, str]] = {
     "transcribe": (
         "TRANSCRIPTION_INTERRUPTED",
@@ -67,7 +70,7 @@ _INTERRUPTED: dict[str, tuple[str, str]] = {
     ),
     "summary": (
         "SUMMARY_INTERRUPTED",
-        "Tala closed before the summary was finished. Your transcript is safe.",
+        SUMMARY_INTERRUPTED_MESSAGE,
     ),
     "model_download": (
         "MODEL_DOWNLOAD_FAILED",
