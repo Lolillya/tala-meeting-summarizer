@@ -3,8 +3,7 @@
 rows exactly as a killed process would (stale WAV headers, rows still "recording"), then booting
 a new app. No sleeps; the network, hardware, Whisper and Claude are all fakes.
 
-Tests marked xfail(strict=True) pin a known bug: when it is fixed the test passes and strict mode
-fails the run until the marker is removed.
+Start-up only repairs capture headers; converting is left to Transcribe now.
 """
 
 import errno
@@ -16,7 +15,6 @@ import stat
 import struct
 import subprocess
 import time
-import wave
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -28,9 +26,9 @@ from fastapi.testclient import TestClient
 from tala import config, recovery, storage
 from tala import pipeline_transcribe as pt
 from tala.api.app import create_app
-from tala.api.routes_meetings import OURS
 from tala.audio_files import TrackWriter
 from tala.jobs import JobRunner
+from tala.meeting_files import OURS
 from tests.fakes.claude import FakeAnthropic
 from tests.fakes.whisper import FakeWhisperModel
 from tests.test_api_meetings import seed
@@ -132,17 +130,14 @@ def test_real_recorder_crash_then_recovery_then_try_again(
         assert got["error"]["code"] == "RECORDING_INTERRUPTED"
         assert got["error"]["details"] == {"recorded_s": 1}
         assert got["duration_s"] == 1 and got["ended_at"]
-        assert sorted(f["name"] for f in got["files"]) == ["computer.wav", "mic.wav"]
-        for f in got["files"]:
-            assert f["size_bytes"] == (folder / f["name"]).stat().st_size > 44
-        assert {t["track"]: t["size_bytes"] for t in got["tracks"]} == {
-            "me": (folder / "mic.wav").stat().st_size,
-            "others": (folder / "computer.wav").stat().st_size,
-        }
-        assert names(str(folder)) == ["computer.wav", "mic.wav"]
+        assert names(str(folder)) == [
+            "computer.capture.wav",
+            "mic.capture.wav",
+        ]  # not converted yet
         assert hub.names() == []  # no job, no event
-        done = try_again(c, hub, mid)
+        done = try_again(c, hub, mid)  # Transcribe now converts, then transcribes
         assert done["status"] == "transcript_ready" and done["error"] is None
+        assert names(str(folder))[:2] == ["computer.wav", "mic.wav"]
     assert fake_claude.messages.calls == []
 
 
@@ -224,33 +219,21 @@ def test_crash_mid_summary_keeps_the_old_summary_and_never_calls_claude(
 # ---------------------------------------------------------------- contract shapes
 
 
-def test_every_error_matches_the_contract_shape(
-    root: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_every_error_matches_the_contract_shape(root: Path) -> None:
     rec = seed(root, "R", status="recording")
     capture(Path(rec.folder_path) / "mic.capture.wav", seconds=1.0)
-    full = seed(root, "F", status="stopping")
-    capture(Path(full.folder_path) / "mic.capture.wav", seconds=1.0)
+    empty = seed(root, "E", status="stopping")
     tr = seed(root, "T", status="transcribing")
     sm = seed(root, "S", status="writing_summary")
-    real = pt.convert_to_16k_mono
-
-    def convert(src: Path, dst: Path) -> int:
-        if Path(src).parent.name.endswith(" F"):
-            raise OSError(errno.ENOSPC, "full")
-        return real(src, dst)
-
-    monkeypatch.setattr(pt, "convert_to_16k_mono", convert)
     keys = {
         "RECORDING_INTERRUPTED": {"recorded_s"},
-        "DISK_FULL": {"free_bytes"},
         "TRANSCRIPTION_INTERRUPTED": {"track", "percent"},
         "SUMMARY_INTERRUPTED": set(),
     }
     with boot() as (c, _hub):
         for m, code in (
             (rec, "RECORDING_INTERRUPTED"),
-            (full, "DISK_FULL"),
+            (empty, "RECORDING_INTERRUPTED"),
             (tr, "TRANSCRIPTION_INTERRUPTED"),
             (sm, "SUMMARY_INTERRUPTED"),
         ):
@@ -262,10 +245,10 @@ def test_every_error_matches_the_contract_shape(
             assert code not in err["message"] and "Traceback" not in err["message"]
             for k, v in err["details"].items():
                 assert (v in ("me", "others")) if k == "track" else (type(v) is int and v >= 0)
-        assert body(c, full.id)["status"] == "transcription_failed"
+        assert body(c, empty.id)["status"] == "transcription_failed"
         assert body(c, sm.id)["status"] == "summary_failed"
         listed = {r["id"]: r["status"] for r in c.get(M).json()["items"]}
-        assert listed[rec.id] == listed[full.id] == listed[tr.id] == "transcription_failed"
+        assert listed[rec.id] == listed[empty.id] == listed[tr.id] == "transcription_failed"
 
 
 # ---------------------------------------------------------------- odd captures
@@ -295,6 +278,7 @@ def test_zero_byte_capture_is_kept_and_try_again_does_not_crash(
     with boot() as (c, hub):
         got = body(c, m.id)
         assert got["error"]["code"] == "RECORDING_INTERRUPTED"
+        assert got["error"]["message"] == recovery.NOTHING_SAVED_MESSAGE
         assert names(m.folder_path) == ["mic.capture.wav"]  # audio (what there is) never deleted
         again = try_again(c, hub, m.id)
         assert again["status"] == "transcription_failed"
@@ -317,13 +301,12 @@ def test_header_only_capture_becomes_a_silent_recording(
         assert fake_whisper.calls == []
 
 
-def test_crash_during_conversion_leaves_a_partial_tmp_and_the_capture(root: Path) -> None:
+def test_a_partial_tmp_from_a_crashed_conversion_goes_and_the_capture_stays(root: Path) -> None:
     m = seed(root, status="stopping", files={"mic.wav.tmp": b"half a conversion"})
     capture(Path(m.folder_path) / "mic.capture.wav", rate=48000, seconds=1.0)
     recovery.recover(now=NOW)
-    assert names(m.folder_path) == ["mic.wav"]
-    with wave.open(str(Path(m.folder_path) / "mic.wav"), "rb") as w:
-        assert w.getframerate() == 16000 and w.getnframes() >= 15000
+    assert names(m.folder_path) == ["mic.capture.wav"]
+    assert get(m.id).duration_s == 1
 
 
 def test_crash_after_the_final_wav_was_written_but_before_the_capture_was_removed(
@@ -334,13 +317,12 @@ def test_crash_after_the_final_wav_was_written_but_before_the_capture_was_remove
     src = Path(m.folder_path) / "mic.capture.wav"
     (Path(m.folder_path) / "mic.wav").write_bytes(src.read_bytes())  # stale 48 kHz copy
     recovery.recover(now=NOW)
-    assert names(m.folder_path) == ["mic.wav"]
-    with wave.open(str(Path(m.folder_path) / "mic.wav"), "rb") as w:
-        assert w.getframerate() == 16000
+    assert names(m.folder_path) == ["mic.capture.wav", "mic.wav"]  # Transcribe now sorts it out
+    assert get(m.id).duration_s == 1
 
 
-def test_huge_capture_converts_within_budget(root: Path) -> None:
-    """~30 s of stereo 48 kHz (the computer track). Extrapolate x120 for one hour."""
+def test_huge_capture_is_measured_within_budget(root: Path) -> None:
+    """~30 s of stereo 48 kHz (the computer track). Only the header is repaired."""
     m = seed(root, status="recording")
     w = TrackWriter(Path(m.folder_path) / "computer.capture.wav", 2, 48000)
     w.start(0.0)
@@ -372,7 +354,7 @@ def test_a_folder_in_a_past_output_root_is_still_recovered(tmp_path: Path, root:
     m = seed(old, "Old", status="recording", files={"mic.wav.tmp": b"x"})
     capture(Path(m.folder_path) / "mic.capture.wav", rate=48000, seconds=1.0)
     recovery.recover(now=NOW)
-    assert names(m.folder_path) == ["mic.wav"]
+    assert names(m.folder_path) == ["mic.capture.wav"]
     assert get(m.id).status == "transcription_failed"
 
 
@@ -443,7 +425,7 @@ def test_meeting_titles_with_special_characters_recover(root: Path, title: str) 
     capture(Path(m.folder_path) / "mic.capture.wav", rate=48000, seconds=1.0)
     (Path(m.folder_path) / "mic.wav.tmp").write_bytes(b"x")
     assert recovery.recover(now=NOW).failed == []
-    assert names(m.folder_path) == ["mic.wav"]
+    assert names(m.folder_path) == ["mic.capture.wav"]
     err = get(m.id).error
     assert err is not None and err["code"] == "RECORDING_INTERRUPTED"
 
@@ -463,11 +445,6 @@ def test_read_only_captures_are_kept_and_the_row_is_still_made_honest(root: Path
             f.chmod(stat.S_IWRITE | stat.S_IREAD)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="B17 nit: a read-only stale *.tmp of Tala's own is skipped (unlink fails on Windows); "
-    "delete's purge clears the read-only flag, recovery doesn't (recovery.py _remove_tmp)",
-)
 def test_read_only_stale_tmp_is_removed(root: Path) -> None:
     m = seed(root, status="done", files={"mic.wav.tmp": b"x"})
     p = Path(m.folder_path) / "mic.wav.tmp"
@@ -520,11 +497,6 @@ def test_recovery_runs_before_any_request_and_leaves_a_later_recording_alone(
         c.post("/api/v1/recordings/current/stop")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="B17 nit: recover() has no live-recording guard; it is only safe because it runs once "
-    "before the recorder can start. Called later it would convert files under open writers.",
-)
 def test_recover_called_while_a_recording_is_live_leaves_it_alone(rig: Rig, root: Path) -> None:
     started = rig.start()
     try:
@@ -540,6 +512,7 @@ def test_a_locked_database_does_not_hang_or_crash_startup(
 ) -> None:
     m = seed(root, "SECRET-TITLE-LOCK", status="writing_summary")
     monkeypatch.setattr(storage, "BUSY_TIMEOUT_S", 0.2)  # by default every write waits 30 s
+    monkeypatch.setattr(recovery, "STARTUP_LOCK_TIMEOUT_S", 0.2)
     other = sqlite3.connect(storage.db_path(), isolation_level=None)
     other.execute("BEGIN IMMEDIATE")
     try:
@@ -592,12 +565,6 @@ def test_logs_hold_no_titles_transcripts_summaries_paths_or_keys(
     assert fake_claude.messages.calls == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="B17 should-fix: when conversion fails (disk full, locked capture) the capture is kept "
-    "but duration_s is stored as 0 and nothing sets it again after Try again "
-    "(recovery.py _recorded_s only reads converted WAVs)",
-)
 def test_duration_survives_a_failed_conversion(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     m = seed(root, status="recording")
     capture(Path(m.folder_path) / "mic.capture.wav", rate=48000, seconds=2.0)

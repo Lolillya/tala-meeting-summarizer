@@ -51,7 +51,9 @@ _NO_SPEECH_MESSAGE = (
     "Tala didn't hear any speech in this recording. If the language is set wrong, "
     "change it in Settings, then try again."
 )
-_INTERRUPTED_MESSAGE = "Tala closed before the transcription finished. Your recordings are safe."
+TRANSCRIPTION_INTERRUPTED_MESSAGE = (
+    "Tala closed before the transcription finished. Your recordings are safe."
+)
 
 
 class _Cancelled(Exception):
@@ -205,7 +207,7 @@ def _run(  # noqa: C901, PLR0912, PLR0915 - one linear pipeline; splitting it hi
         return error
 
     def interrupted(t: transcription.Track, percent: int) -> JobError:
-        err = _error("TRANSCRIPTION_INTERRUPTED", _INTERRUPTED_MESSAGE, t, percent)
+        err = _error("TRANSCRIPTION_INTERRUPTED", TRANSCRIPTION_INTERRUPTED_MESSAGE, t, percent)
         return fail(t, percent, err)
 
     def on_progress(track: transcription.Track, percent: int, _words: int) -> None:
@@ -284,7 +286,7 @@ def _run(  # noqa: C901, PLR0912, PLR0915 - one linear pipeline; splitting it hi
     ctx.update(stage="merging", message=None)
     if ctx.cancelled:  # the last point to stop: after this the writes finish and the job is done
         # every track is saved, so none is marked failed and a retry only merges
-        raise _error("TRANSCRIPTION_INTERRUPTED", _INTERRUPTED_MESSAGE, order[-1], 100)
+        raise _error("TRANSCRIPTION_INTERRUPTED", TRANSCRIPTION_INTERRUPTED_MESSAGE, order[-1], 100)
     raw_by_track: dict[transcription.Track, list[storage.RawSegment]] = {}
     for t in order:
         if progress[t].state == "done":

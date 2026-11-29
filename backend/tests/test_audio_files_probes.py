@@ -317,7 +317,7 @@ def test_convert_with_src_held_open_keeps_dst_and_returns(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     # Windows refuses to delete a file another handle has open. dst is complete, so convert
-    # returns normally, logs only the path and leaves the capture for later cleanup.
+    # returns normally, logs only the file name and leaves the capture for later cleanup.
     src, dst = tmp_path / "a.wav", tmp_path / "b.wav"
     silence_wav(src, 48000, 1, 1.0)
     with caplog.at_level(logging.WARNING), open(src, "rb"):
@@ -326,7 +326,7 @@ def test_convert_with_src_held_open_keeps_dst_and_returns(
     assert nframes(dst) == 16000
     assert not (tmp_path / "b.wav.tmp").exists()
     if os.name == "nt":
-        assert str(src) in caplog.text
+        assert src.name in caplog.text and str(tmp_path) not in caplog.text  # name only
 
 
 def test_convert_retries_a_sharing_violation_on_replace(

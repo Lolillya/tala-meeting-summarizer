@@ -5,38 +5,32 @@ POST .../transcribe and .../summary live in `routes_transcribe` and `routes_summ
 
 import logging
 import os
-import re
-import stat
 import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Request, Response
 
-from tala import config, storage
+from tala import storage
 from tala.api import schemas
 from tala.api.errors import ApiError, not_found
 from tala.api.locks import meeting_lock
 from tala.fsutil import retry_on_permission_error
+from tala.meeting_files import (
+    OURS,
+    SHOWN_FILES,
+    STAGE_PREFIX,
+    _identity,
+    _plain_file,
+    _unlink,
+    is_tala_folder,
+    rmdir,
+    sweep_staging,
+)
 from tala.storage import MeetingStatus
 
 log = logging.getLogger(__name__)
 router = APIRouter()
 
-# Files Tala lists in a meeting's Files section, in this order.
-SHOWN_FILES = (
-    "mic.wav",
-    "computer.wav",
-    "transcript.txt",
-    "summary.md",
-    "summary.docx",
-    "summary.txt",
-)
-# Everything Tala writes into a meeting folder, with the temp names of its atomic writes.
-# Delete removes only these; anything else in the folder is the user's and stays.
-_BASE = (*SHOWN_FILES, "mic.capture.wav", "computer.capture.wav")
-OURS = (*_BASE, *(n + ".tmp" for n in _BASE))
-_STAGE_PREFIX = ".tala-deleting-"
-_FOLDER_NAME = re.compile(r"\d{4}-\d{2}-\d{2} \d{4} ")  # new_meeting_folder's "<date time> <title>"
 _TRANSCRIPT_STATES = ("transcript_ready", "writing_summary", "summary_failed", "done")
 
 
@@ -58,11 +52,6 @@ def load(meeting_id: str) -> storage.Meeting:
 def recording_now(request: Request, meeting: storage.Meeting) -> bool:
     live = request.app.state.recorder.current()
     return meeting.status == "recording" or (live is not None and live.meeting_id == meeting.id)
-
-
-def _plain_file(st: os.stat_result) -> bool:
-    """A regular file that is not a link or other reparse point."""
-    return stat.S_ISREG(st.st_mode) and not getattr(st, "st_reparse_tag", 0)
 
 
 def folder_files(folder: str) -> dict[str, int]:
@@ -159,61 +148,10 @@ def _not_ours(meeting: storage.Meeting) -> ApiError:
     )
 
 
-def _identity(path: str | Path) -> tuple[int, int] | str | None:
-    """Who a folder is, whatever path names it: (device, inode), or the resolved path when the
-    file system gives no inode. None when it doesn't exist."""
-    try:
-        st = os.stat(path)
-    except (OSError, ValueError):
-        return None
-    if st.st_ino == 0:
-        return os.path.normcase(os.path.realpath(path))
-    return (st.st_dev, st.st_ino)
-
-
-def _is_link(path: Path) -> bool:
-    return path.is_symlink() or os.path.isjunction(path)
-
-
-def is_tala_folder(folder: Path) -> bool:
-    """True for a plain folder Tala made: not a link, directly under an output folder (current
-    or past), and named like Tala's folders. The path comes from the database, so it is never
-    trusted. (B17 start-up recovery uses this too.)"""
-    try:
-        roots = {_identity(r) for r in config.allowed_roots(config.load_settings())}
-        return (
-            not _is_link(folder)
-            and folder.is_dir()
-            and _identity(folder.parent) in roots - {None}
-            and _FOLDER_NAME.match(folder.name) is not None
-        )
-    except (OSError, ValueError):
-        return False
-
-
 def _verified(folder: Path, meeting: storage.Meeting) -> None:
     """Refuse unless `folder` passes `is_tala_folder`."""
     if not is_tala_folder(folder):
         raise _not_ours(meeting)
-
-
-def _rmdir(path: Path) -> None:
-    try:
-        os.rmdir(path)
-    except OSError:
-        pass
-
-
-def _unlink(p: Path) -> None:
-    """Delete one file, also a read-only one. Failures are logged by type only."""
-    try:
-        try:
-            p.unlink()
-        except PermissionError:
-            os.chmod(p, stat.S_IWRITE)
-            p.unlink()
-    except OSError as e:
-        log.warning("couldn't remove a staged file: %s", type(e).__name__)
 
 
 def _purge(staged: Path) -> None:
@@ -222,21 +160,7 @@ def _purge(staged: Path) -> None:
             _unlink(p)
     except OSError as e:
         log.warning("couldn't list a staged folder: %s", type(e).__name__)
-    _rmdir(staged)
-
-
-def sweep_staging(parent: Path) -> None:
-    """Finish earlier deletes that left a staging folder: only Tala-named plain files go."""
-    try:
-        for left in [p for p in parent.iterdir() if p.name.startswith(_STAGE_PREFIX)]:
-            if _is_link(left) or not left.is_dir():
-                continue
-            for p in left.iterdir():
-                if p.name in OURS and _plain_file(os.lstat(p)):
-                    _unlink(p)
-            _rmdir(left)  # only when empty
-    except OSError:
-        return
+    rmdir(staged)
 
 
 def _stage(folder: Path, staged: Path) -> list[str]:
@@ -267,12 +191,12 @@ def _restore(folder: Path, staged: Path, moved: list[str]) -> None:
             os.rename(staged / name, folder / name)
         except OSError:
             log.error("couldn't put a meeting file back after a failed delete")
-    _rmdir(staged)
+    rmdir(staged)
 
 
 def _delete_with_files(folder: Path, meeting_id: str) -> None:
     sweep_staging(folder.parent)
-    staged = folder.parent / f"{_STAGE_PREFIX}{uuid.uuid4().hex[:12]}"
+    staged = folder.parent / f"{STAGE_PREFIX}{uuid.uuid4().hex[:12]}"
     staged.mkdir()
     moved = _stage(folder, staged)
     try:
@@ -281,7 +205,7 @@ def _delete_with_files(folder: Path, meeting_id: str) -> None:
         _restore(folder, staged, moved)
         raise
     _purge(staged)
-    _rmdir(folder)  # succeeds only when nothing of the user's is left in it
+    rmdir(folder)  # succeeds only when nothing of the user's is left in it
 
 
 @router.delete(

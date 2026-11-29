@@ -187,7 +187,7 @@ def convert_to_16k_mono(src: Path, dst: Path) -> int:
     try:
         retry_on_permission_error(src.unlink)
     except PermissionError:
-        log.warning("could not delete capture file %s", src)
+        log.warning("could not delete capture file %s", src.name)
     return frames
 
 

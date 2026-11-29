@@ -336,6 +336,22 @@ def _connect() -> sqlite3.Connection:
     return conn
 
 
+def can_write(timeout_s: float) -> bool:
+    """True when the database's write lock is free (or frees within `timeout_s`). Takes it and
+    gives it back at once. Doesn't touch the global busy timeout."""
+    path = db_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path, timeout=timeout_s, isolation_level=None)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("ROLLBACK")
+        return True
+    except sqlite3.OperationalError:
+        return False
+    finally:
+        conn.close()
+
+
 @contextlib.contextmanager
 def _read() -> Iterator[sqlite3.Connection]:
     conn = _connect()

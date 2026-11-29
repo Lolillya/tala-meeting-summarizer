@@ -3,6 +3,8 @@ nothing is sent to Claude, nothing is published."""
 
 import datetime as dt
 import errno
+import sqlite3
+import stat
 import wave
 from collections.abc import Iterator
 from pathlib import Path
@@ -54,17 +56,20 @@ def zero_header(path: Path) -> None:
     path.write_bytes(raw)
 
 
-def test_recording_is_repaired_converted_and_marked(root: Path) -> None:
+def test_recording_is_repaired_not_converted_and_marked(root: Path) -> None:
     m = seed(root, status="recording")
     folder = Path(m.folder_path)
     capture(folder / "mic.capture.wav", rate=48000, seconds=2.0)
-    capture(folder / "computer.capture.wav", rate=48000, seconds=2.0)
+    capture(folder / "computer.capture.wav", rate=48000, seconds=1.0)
     zero_header(folder / "mic.capture.wav")  # zeroed sizes after the crash
     report = recovery.recover(now=NOW)
     assert report.recovered == [m.id] and report.failed == []
-    assert names(m.folder_path) == ["computer.wav", "mic.wav"]
-    with wave.open(str(folder / "mic.wav"), "rb") as w:
-        assert w.getframerate() == 16000 and w.getnframes() > 0
+    assert names(m.folder_path) == [
+        "computer.capture.wav",
+        "mic.capture.wav",
+    ]  # Transcribe converts
+    with wave.open(str(folder / "mic.capture.wav"), "rb") as w:  # the header was repaired
+        assert w.getframerate() == 48000 and w.getnframes() == 96000
     got = get(m.id)
     assert got.status == "transcription_failed"
     assert got.error == {
@@ -73,7 +78,7 @@ def test_recording_is_repaired_converted_and_marked(root: Path) -> None:
         "at": AT,
         "details": {"recorded_s": 2},
     }
-    assert got.duration_s == 2 and got.ended_at == AT
+    assert got.duration_s == 2 and got.ended_at == "2026-11-24T10:00:02Z"  # started_at + 2 s
 
 
 def test_stopping_with_converted_files_keeps_its_duration(root: Path) -> None:
@@ -84,22 +89,115 @@ def test_stopping_with_converted_files_keeps_its_duration(root: Path) -> None:
     got = get(m.id)
     assert got.error and got.error["details"] == {"recorded_s": 61}
     assert got.ended_at == "2026-11-24T10:01:01Z"
-    assert names(m.folder_path) == ["mic.wav"]
+    assert names(m.folder_path) == ["mic.capture.wav"]
 
 
-def test_recording_with_no_audio_at_all_still_fails_cleanly(root: Path) -> None:
-    m = seed(root, status="recording")
+def test_final_wavs_count_towards_the_duration(root: Path) -> None:
+    m = seed(root, status="stopping")
+    capture(Path(m.folder_path) / "mic.wav", seconds=3.0)
+    recovery.recover(now=NOW)
+    assert get(m.id).duration_s == 3
+
+
+@pytest.mark.parametrize("files", [{}, {"mic.capture.wav": b""}, {"mic.capture.wav": b"junk"}])
+def test_recording_with_no_audio_says_nothing_to_transcribe(
+    root: Path, files: dict[str, bytes]
+) -> None:
+    m = seed(root, status="recording", files=files)
     recovery.recover(now=NOW)
     got = get(m.id)
     assert got.status == "transcription_failed" and got.error
+    assert got.error["code"] == "RECORDING_INTERRUPTED"
+    assert got.error["message"] == recovery.NOTHING_SAVED_MESSAGE
+    assert got.error["details"] == {"recorded_s": 0}
+    assert got.duration_s == 0 and got.ended_at is None  # never the start-up time
+    assert names(m.folder_path) == sorted(files)  # nothing deleted
+
+
+def test_large_unreadable_capture_keeps_the_normal_message(root: Path) -> None:
+    m = seed(root, status="recording", files={"mic.capture.wav": b"x" * 5000})
+    recovery.recover(now=NOW)
+    got = get(m.id)
+    assert got.error and got.error["message"] == recovery.RECORDING_INTERRUPTED_MESSAGE
+    assert got.error["details"] == {"recorded_s": 1}  # never 0 when audio exists
+    assert got.duration_s == 1
+    assert names(m.folder_path) == ["mic.capture.wav"]  # kept
+
+
+def test_large_unreadable_capture_is_estimated_from_its_size(root: Path) -> None:
+    m = seed(root, status="recording", files={"mic.capture.wav": b"x" * 192_000 * 5})
+    recovery.recover(now=NOW)
+    got = get(m.id)
+    assert got.error and got.error["details"] == {"recorded_s": 5}
+
+
+def _outside_meeting(tmp_path: Path, files: dict[str, bytes]) -> storage.Meeting:
+    outside = tmp_path / "elsewhere"
+    outside.mkdir(exist_ok=True)
+    folder = storage.new_meeting_folder(outside, "Outside")
+    for n, b in files.items():
+        (folder / n).write_bytes(b)
+    return storage.create_meeting(
+        title="Outside",
+        folder=folder,
+        started_at=AT,
+        consent_confirmed_at=AT,
+        status="recording",
+    )
+
+
+def test_outside_folder_audio_is_measured_read_only(tmp_path: Path, root: Path) -> None:
+    m = _outside_meeting(tmp_path, {"mic.wav.tmp": b"x"})
+    capture(Path(m.folder_path) / "mic.capture.wav", seconds=3.0)
+    zero_header(Path(m.folder_path) / "mic.capture.wav")  # would be repaired inside the roots
+    before = {n: (Path(m.folder_path) / n).read_bytes() for n in names(m.folder_path)}
+    recovery.recover(now=NOW)
+    got = get(m.id)
+    assert got.error and got.error["message"] == recovery.RECORDING_INTERRUPTED_MESSAGE
+    assert got.error["details"]["recorded_s"] >= 1
+    assert {n: (Path(m.folder_path) / n).read_bytes() for n in names(m.folder_path)} == before
+
+
+def test_outside_folder_with_a_readable_wav_reports_its_length(tmp_path: Path, root: Path) -> None:
+    m = _outside_meeting(tmp_path, {})
+    capture(Path(m.folder_path) / "mic.wav", seconds=2.0)
+    recovery.recover(now=NOW)
+    got = get(m.id)
+    assert got.error and got.error["details"] == {"recorded_s": 2}
+
+
+def test_outside_folder_prefers_a_stored_duration(tmp_path: Path, root: Path) -> None:
+    m = _outside_meeting(tmp_path, {"mic.capture.wav": b"x" * 5000})
+    storage.update_meeting(m.id, duration_s=61)
+    recovery.recover(now=NOW)
+    got = get(m.id)
+    assert got.error and got.error["details"] == {"recorded_s": 61}
+
+
+@pytest.mark.parametrize("files", [{}, {"mic.capture.wav": b"x" * 44}])
+def test_outside_folder_without_audio_says_nothing_saved(
+    tmp_path: Path, root: Path, files: dict[str, bytes]
+) -> None:
+    m = _outside_meeting(tmp_path, files)
+    recovery.recover(now=NOW)
+    got = get(m.id)
+    assert got.error and got.error["message"] == recovery.NOTHING_SAVED_MESSAGE
     assert got.error["details"] == {"recorded_s": 0}
 
 
-def test_disk_full_while_converting_keeps_the_captures(
+def test_a_missing_folder_says_nothing_saved(tmp_path: Path, root: Path) -> None:
+    m = _outside_meeting(tmp_path, {})
+    Path(m.folder_path).rmdir()
+    recovery.recover(now=NOW)
+    got = get(m.id)
+    assert got.error and got.error["details"] == {"recorded_s": 0}
+
+
+def test_recovery_never_converts_so_a_full_disk_cannot_matter(
     root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     m = seed(root, status="recording")
-    capture(Path(m.folder_path) / "mic.capture.wav")
+    capture(Path(m.folder_path) / "mic.capture.wav", seconds=2.0)
 
     def full(src: Path, dst: Path) -> int:
         raise OSError(errno.ENOSPC, "full")
@@ -107,20 +205,24 @@ def test_disk_full_while_converting_keeps_the_captures(
     monkeypatch.setattr(pt, "convert_to_16k_mono", full)
     recovery.recover(now=NOW)
     got = get(m.id)
-    assert got.status == "transcription_failed" and got.error
-    assert got.error["code"] == "DISK_FULL"
-    assert isinstance(got.error["details"]["free_bytes"], int)
-    assert names(m.folder_path) == ["mic.capture.wav"]
+    assert got.error and got.error["code"] == "RECORDING_INTERRUPTED"
+    assert got.duration_s == 2 and names(m.folder_path) == ["mic.capture.wav"]
 
 
-def test_other_conversion_failure_is_still_recoverable(root: Path) -> None:
-    m = seed(root, status="recording")
-    (Path(m.folder_path) / "mic.capture.wav").write_bytes(b"not a wav")
-    recovery.recover(now=NOW)
-    got = get(m.id)
-    assert got.status == "transcription_failed" and got.error
-    assert got.error["code"] == "RECORDING_INTERRUPTED"
-    assert names(m.folder_path) == ["mic.capture.wav"]  # kept
+def test_a_locked_database_skips_recovery(
+    root: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    m = seed(root, status="writing_summary")
+    monkeypatch.setattr(recovery, "STARTUP_LOCK_TIMEOUT_S", 0.1)
+    other = sqlite3.connect(storage.db_path(), isolation_level=None)
+    other.execute("BEGIN IMMEDIATE")
+    try:
+        assert recovery.recover(now=NOW) == recovery.Report()
+    finally:
+        other.execute("ROLLBACK")
+        other.close()
+    assert "database busy" in caplog.text and get(m.id).status == "writing_summary"
+    assert recovery.recover(now=NOW).recovered == [m.id]  # the next start retries
 
 
 def test_transcribing_reports_the_first_unfinished_track_and_resets_it(root: Path) -> None:
@@ -136,6 +238,15 @@ def test_transcribing_reports_the_first_unfinished_track_and_resets_it(root: Pat
     assert (rows["me"].state, rows["me"].percent) == ("done", 100)
     assert (rows["others"].state, rows["others"].percent) == ("pending", 0)
     assert names(m.folder_path) == ["computer.wav", "mic.wav"]  # audio kept
+
+
+def test_transcribing_with_every_track_done_reports_the_last_at_100(root: Path) -> None:
+    m = seed(root, status="transcribing")
+    storage.upsert_track(m.id, "me", file="mic.wav", state="done", percent=100)
+    storage.upsert_track(m.id, "others", file="computer.wav", state="done", percent=100)
+    recovery.recover(now=NOW)
+    got = get(m.id)
+    assert got.error and got.error["details"] == {"track": "others", "percent": 100}
 
 
 def test_transcribing_without_track_rows(root: Path) -> None:
@@ -227,6 +338,13 @@ def test_staging_folders_are_swept_in_every_allowed_root(tmp_path: Path, root: P
     assert not (root / ".tala-deleting-abc123").exists()
     assert not (old / ".tala-deleting-abc123").exists()
     assert (keep / "mine.txt").exists()  # the user's file stays
+
+
+def test_a_stale_read_only_tmp_goes_too(root: Path) -> None:
+    m = seed(root, status="done", files={"mic.wav.tmp": b"x"})
+    (Path(m.folder_path) / "mic.wav.tmp").chmod(stat.S_IREAD)
+    recovery.recover(now=NOW)
+    assert names(m.folder_path) == []
 
 
 def test_one_bad_meeting_does_not_stop_the_rest(

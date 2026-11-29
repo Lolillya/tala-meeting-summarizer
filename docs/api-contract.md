@@ -94,7 +94,7 @@ Jobs run in the background, so these never come back as an HTTP status. They app
 | `NO_SPEECH`                 | `transcribe`                   | `transcription_failed`       | `{}`                                   | There is sound but Whisper found no speech                                                   |
 | `DISK_FULL`                 | `transcribe`                   | `transcription_failed`       | `{ "free_bytes" }`                     | The disk filled while saving or converting the audio. The capture files are kept.            |
 | `DISK_FULL`                 | `summary`                      | `summary_failed`             | `{ "free_bytes" }`                     | The disk filled while saving `summary.md`. The previous summary, if any, is kept. |
-| `RECORDING_INTERRUPTED`     | (start-up recovery)            | `transcription_failed`       | `{ "recorded_s" }`                     | Tala or Windows closed during a recording. The audio up to that point is saved.              |
+| `RECORDING_INTERRUPTED`     | (start-up recovery)            | `transcription_failed`       | `{ "recorded_s" }`                     | Tala or Windows closed during a recording. The audio up to that point is kept (repaired at start-up, converted by Transcribe now). `recorded_s: 0` means no audio was saved. |
 | `TRANSCRIPTION_INTERRUPTED` | `transcribe`, start-up recovery | `transcription_failed`       | `{ "track", "percent" }`               | Tala closed while transcribing                                                               |
 | `MODEL_DOWNLOAD_FAILED`     | `model_download`, `transcribe` | unchanged / `transcription_failed` | `{ "whisper_model" }`            | The Whisper model couldn't be downloaded. Partial files are removed.                         |
 | `NO_INTERNET`               | `model_download`, `transcribe`, `summary` | unchanged / `transcription_failed` / `summary_failed` | `{}` | No connection to the model download or to Claude                          |
@@ -124,7 +124,7 @@ Warnings aren't errors: the request succeeds, and they appear in a `warnings` li
 
 | Status                 | Meaning                                                                                     | Next                                   |
 | ---------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------- |
-| `recording`            | Tala is recording                                                                           | `stopping`                             |
+| `recording`            | Tala is recording                                                                           | `stopping`, `transcription_failed` (start-up recovery) |
 | `stopping`             | Recording ended; Tala is closing and converting the audio files (seconds)                   | `transcribing`, `transcription_failed` |
 | `transcribing`         | A `transcribe` job is queued or running                                                     | `transcript_ready`, `transcription_failed` |
 | `transcription_failed` | Transcription stopped. The audio is kept. `error` says why and where.                       | `transcribing` (Try again)             |
@@ -487,7 +487,7 @@ Every state in `design-system/claude.md` and `docs/designs/`, and what drives it
 | Processing · Transcription failed   | status `transcription_failed`; `error.code` `WHISPER_OUT_OF_MEMORY` with `details.track` and `details.percent`, `tracks[].state`; Try again / Use base model = `POST /meetings/{id}/transcribe` |
 | Processing · Transcription failed (silent recording) | `error.code` `SILENT_RECORDING`; no Try again; Delete meeting = `DELETE /meetings/{id}` (after the confirm dialog) |
 | Processing · Transcription failed (no speech) | `error.code` `NO_SPEECH`; Open settings (language), Try again = `POST /meetings/{id}/transcribe` |
-| Processing · Transcription failed (recording interrupted) | `error.code` `RECORDING_INTERRUPTED` (`details.recorded_s`); Transcribe now = `POST /meetings/{id}/transcribe` |
+| Processing · Transcription failed (recording interrupted) | `error.code` `RECORDING_INTERRUPTED` (`details.recorded_s`); Transcribe now = `POST /meetings/{id}/transcribe`. When `recorded_s` is `0` nothing was saved: show Delete meeting instead of Transcribe now |
 | Processing · Transcription failed (transcription interrupted) | `error.code` `TRANSCRIPTION_INTERRUPTED` (`details.track`, `details.percent`); Try again = `POST /meetings/{id}/transcribe` |
 | Meeting · Transcript ready          | status `transcript_ready`; `tracks[].words`, `duration_s`, `attendees`, `Settings.claude_model` label; Generate summary = `POST /meetings/{id}/summary` |
 | Meeting · Summary (and 960 × 600)   | status `done`; `summary_markdown`, `summary_model_label`, `summary_written_at`, `actions_missing_owner_or_due`, `tracks[].talk_s` + transcript segments (Who talked), `files`, `transcript_whisper_model` (Made with) |
