@@ -7,7 +7,8 @@
 
 - **Done (build → QA → review → fixes, each committed):** B1–B18.
 - **Q1:** done 2026-11-29 (1910 default + 11 `slow` tests; two shuffled runs, seeds 1129 and 77, via a throwaway seeded shuffle plugin because pytest-randomly isn't installed).
-- **Resume with:** 1) R1 (privacy + `tala-contract-check`). 2) D1 (README backend section, CHANGELOG). 3) Phase summary for the user's review.
+- **R1:** done 2026-11-29 (privacy checklist all pass; Contract OK after fixes; 1923 default + 11 `slow` tests). User decision: Claude base URL fixed to `https://api.anthropic.com`, `ANTHROPIC_BASE_URL` ignored.
+- **Resume with:** 1) D1 (README backend section, CHANGELOG). 2) Phase summary for the user's review.
 - **Checks:** from `backend\`: `.venv\Scripts\python.exe -m pytest` (~5 min; deselects `slow`), `.venv\Scripts\python.exe -m pytest -m slow` (~2.5 min, real subprocess), `.venv\Scripts\ruff.exe check .`, `.venv\Scripts\ruff.exe format --check .`, `.venv\Scripts\pyright.exe --pythonpath .venv\Scripts\python.exe`.
 - **Git:** commit only `backend/` and the docs the backend work touches; another session works in `frontend/`, `e2e/` and `docs/testing.md` and pushes `main`. No `Co-Authored-By` trailer (CLAUDE.md). Branch `backup/pre-reword` holds the pre-reword history and can be deleted once confirmed.
 - **Manual checks still owed on real hardware:** listed in the QA and review notes per task; Q1 collects them into `docs/testing.md`.
