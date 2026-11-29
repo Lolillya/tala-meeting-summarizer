@@ -14,7 +14,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from tala import config, recovery
+from tala import config, devices, recovery
 from tala.api import (
     routes_audio,
     routes_devices,
@@ -26,6 +26,7 @@ from tala.api import (
     routes_models,
     routes_recording,
     routes_settings,
+    routes_shutdown,
     routes_summary,
     routes_transcribe,
 )
@@ -51,6 +52,7 @@ ROUTERS: tuple[APIRouter, ...] = (
     routes_audio.router,
     routes_transcribe.router,
     routes_summary.router,
+    routes_shutdown.router,
 )
 # "localhost" is for the dev uvicorn command; Electron uses 127.0.0.1.
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
@@ -79,9 +81,12 @@ def shutdown_all(
 ) -> None:
     """The one shutdown order: save a recording in progress, end the /events streams, stop the
     job workers. The lifespan uses it, and B18's POST /shutdown calls it before telling uvicorn
-    to exit. Safe to call twice."""
+    to exit. Safe to call twice. A sound check is stopped first so the mic is released."""
     try:
-        recorder.shutdown(recorder_timeout)
+        try:
+            devices.stop_soundcheck("request")
+        finally:
+            recorder.shutdown(recorder_timeout)
     finally:
         close_streams_and_stop(runner, hub, runner_timeout)
 
@@ -127,6 +132,8 @@ def create_app(
     app.state.hub = hub
     app.state.jobs = runner
     app.state.recorder = recorder
+    app.state.shutdown_thread = None  # set by routes_shutdown.begin_shutdown
+    app.state.exit_server = None  # set by __main__: tells uvicorn to exit
     install_error_handlers(app)
     for router in routers:
         app.include_router(router, prefix=PREFIX)

@@ -1,0 +1,333 @@
+"""B18: `python -m tala`, logging and POST /shutdown. A real uvicorn runs only on a pre-bound
+loopback socket and is stopped through the app; waits are bounded joins, never sleeps."""
+
+import http.client
+import io
+import json
+import logging
+import re
+import socket
+import sys
+import threading
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+import uvicorn
+from fastapi.testclient import TestClient
+
+from tala import __main__ as tala_main
+from tala import devices, logsetup
+from tala.__main__ import build_server, main, watch_stdin
+from tala.api.app import ROUTERS, create_app
+from tala.api.routes_shutdown import router as shutdown_router
+from tala.events import EventHub
+from tests.test_recording import (  # noqa: F401  (fixtures)
+    Rig,
+    registry,
+    rig,
+    threaded,
+    wav_seconds,
+)
+
+TOKEN = "t" * 40
+ORIGIN = "app://tala"
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+API = "/api/v1"
+WAIT = 20.0
+START = {"title": "T", "attendees": "", "notes": "", "consent_confirmed": True}
+
+
+@pytest.fixture
+def env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TALA_SESSION_TOKEN", TOKEN)
+    monkeypatch.setenv("TALA_ALLOWED_ORIGIN", ORIGIN)
+
+
+@pytest.fixture
+def restore_logging() -> Iterator[None]:
+    root = logging.getLogger()
+    handlers, level = list(root.handlers), root.level
+    yield
+    for h in list(root.handlers):
+        if h not in handlers:
+            root.removeHandler(h)
+            h.close()
+    root.setLevel(level)
+
+
+# ---- the command line -----------------------------------------------------------------------
+
+
+def fake_run(seen: dict[str, Any]) -> Any:
+    def run(self: uvicorn.Server, sockets: list[socket.socket] | None = None) -> None:
+        assert sockets
+        seen.update(config=self.config, name=sockets[0].getsockname())
+
+    return run
+
+
+def test_serves_127_0_0_1_only_with_the_access_log_off_and_prints_the_port(
+    env: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: dict[str, Any] = {}
+    monkeypatch.setattr(uvicorn.Server, "run", fake_run(seen))
+    monkeypatch.setattr(tala_main, "watch_stdin", lambda *a: seen.update(watched=True))
+    monkeypatch.setattr(logsetup, "log_config", lambda: None)
+    assert main(["--port", "0"]) == 0
+    host, port = seen["name"]
+    assert host == "127.0.0.1" and port > 0
+    assert seen["config"].host == "127.0.0.1" and seen["config"].access_log is False
+    assert capsys.readouterr().out.splitlines() == [f"TALA_PORT={port}"]
+    assert seen["watched"]
+
+
+def test_there_is_no_host_option_and_the_port_is_checked(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    for bad in (["--host", "0.0.0.0"], ["--port", "70000"], ["--port", "x"]):
+        with pytest.raises(SystemExit) as e:
+            main(bad)
+        assert e.value.code == 2
+    assert "--host" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("token", "origin", "message"),
+    [
+        (None, ORIGIN, "TALA_SESSION_TOKEN is not set"),
+        ("short", ORIGIN, "too short"),
+        (TOKEN, None, "TALA_ALLOWED_ORIGIN is not set"),
+        (TOKEN, "*", "one origin"),
+    ],
+)
+def test_refuses_to_start_without_a_valid_token_or_origin(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    token: str | None,
+    origin: str | None,
+    message: str,
+) -> None:
+    for name, value in (("TALA_SESSION_TOKEN", token), ("TALA_ALLOWED_ORIGIN", origin)):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+    monkeypatch.setattr(uvicorn.Server, "run", lambda *a, **k: pytest.fail("must not serve"))
+    assert main(["--port", "0"]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("Tala can't start: ") and message in err
+    assert err.count("\n") == 1 and "Traceback" not in err
+
+
+def test_a_busy_port_is_a_plain_message(env: None, capsys: pytest.CaptureFixture[str]) -> None:
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen(1)
+        assert main(["--port", str(taken.getsockname()[1])]) == 3
+    err = capsys.readouterr().err
+    assert "is not available" in err and "Traceback" not in err
+
+
+def test_dev_factory_command_still_loads(env: None) -> None:
+    config = uvicorn.Config(
+        "tala.api.app:create_app", factory=True, host="127.0.0.1", log_config=None
+    )
+    config.load()
+    assert config.loaded_app is not None
+
+
+# ---- stdin ----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("stream", [io.StringIO(""), io.StringIO("abc"), io.BytesIO(b"abc")])
+def test_stdin_eof_runs_the_shutdown(stream: io.StringIO | io.BytesIO) -> None:
+    done = threading.Event()
+    watch_stdin(stream, done.set)
+    assert done.wait(WAIT)
+
+
+def test_stdin_watcher_survives_a_closed_stream_and_a_missing_one() -> None:
+    closed = io.StringIO("abc")
+    closed.close()
+    done = threading.Event()
+    watch_stdin(closed, done.set)
+    assert done.wait(WAIT)
+    watch_stdin(None, lambda: pytest.fail("no stdin means nothing to watch"))
+
+
+# ---- POST /shutdown -------------------------------------------------------------------------
+
+
+def test_shutdown_route_is_registered_and_needs_the_token(env: None) -> None:
+    assert shutdown_router in ROUTERS
+    app = create_app()
+    with TestClient(app, base_url="http://127.0.0.1") as c:
+        assert c.post(f"{API}/shutdown").status_code == 401
+        assert c.post(f"{API}/shutdown", headers={"Authorization": "Bearer no"}).status_code == 401
+        assert app.state.shutdown_thread is None
+        r = c.post(f"{API}/shutdown", headers=AUTH)
+        assert r.status_code == 202 and r.json() == {"stopping_recording": False}
+        assert app.state.shutdown_thread is not None
+        app.state.shutdown_thread.join(WAIT)
+        assert c.post(f"{API}/shutdown", headers=AUTH).status_code == 202  # twice is fine
+
+
+@pytest.fixture
+def threaded_app(env: None, rig: Rig) -> Iterator[tuple[Any, Rig, threading.Event]]:  # noqa: F811
+    app = create_app(hub=EventHub(), runner=rig.runner, recorder=threaded(rig))  # type: ignore[arg-type]
+    exited = threading.Event()
+    app.state.exit_server = exited.set
+    yield app, rig, exited
+    devices.release_recording()
+    devices.stop_soundcheck("request")
+
+
+def record(app: Any, rig: Rig) -> Path:  # noqa: F811
+    started = app.state.recorder.start(**START)
+    rig.feed("me", 101.0, 16000, amp=700)
+    rig.feed("others", 101.0, 16000, amp=700)
+    rig.clock.t = 103.0
+    return rig.folder(started.meeting_id)
+
+
+def test_shutdown_during_a_recording_closes_and_converts_both_files(
+    threaded_app: tuple[Any, Rig, threading.Event],
+) -> None:
+    app, rg, exited = threaded_app
+    with TestClient(app, base_url="http://127.0.0.1", headers=AUTH) as c:
+        folder = record(app, rg)
+        r = c.post(f"{API}/shutdown")
+        assert r.status_code == 202 and r.json() == {"stopping_recording": True}
+        app.state.shutdown_thread.join(WAIT)
+    assert exited.is_set()
+    assert sorted(p.name for p in folder.iterdir()) == ["computer.wav", "mic.wav"]
+    assert wav_seconds(folder / "mic.wav") > 0 and wav_seconds(folder / "computer.wav") > 0
+    assert rg.pub.of("recording.stopped")[0]["reason"] == "shutdown"
+    assert [c["kind"] for c in rg.runner.calls] == ["transcribe"] and rg.runner.shut_down
+    assert not devices.recording_claimed()
+
+
+def test_shutdown_with_a_stopped_runner_leaves_the_meeting_for_recovery(
+    threaded_app: tuple[Any, Rig, threading.Event],
+) -> None:
+    app, rg, exited = threaded_app
+    rg.runner.error = RuntimeError("runner is shut down")
+    with TestClient(app, base_url="http://127.0.0.1", headers=AUTH) as c:
+        folder = record(app, rg)
+        assert c.post(f"{API}/shutdown").status_code == 202
+        app.state.shutdown_thread.join(WAIT)
+    assert exited.is_set() and rg.runner.calls == []
+    assert wav_seconds(folder / "mic.wav") > 0 and wav_seconds(folder / "computer.wav") > 0
+
+
+def test_shutdown_stops_the_sound_check(
+    threaded_app: tuple[Any, Rig, threading.Event],
+) -> None:
+    app, rg, exited = threaded_app
+    devices.start_soundcheck(app.state.hub.publish, run_thread=False)
+    assert devices.soundcheck_active()
+    with TestClient(app, base_url="http://127.0.0.1", headers=AUTH) as c:
+        assert c.post(f"{API}/shutdown").status_code == 202
+        app.state.shutdown_thread.join(WAIT)
+    assert exited.is_set() and not devices.soundcheck_active()
+
+
+# ---- a real uvicorn -------------------------------------------------------------------------
+
+
+def serve(app: Any, log_config: dict[str, Any] | None = None) -> tuple[uvicorn.Server, Any, int]:
+    """Bound and listening before the thread starts: a request queues until the server accepts."""
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    sock.listen(8)
+    server = build_server(app, log_config)
+    thread = threading.Thread(target=lambda: server.run(sockets=[sock]))
+    thread.start()
+    return server, (thread, sock), sock.getsockname()[1]
+
+
+def finish(server: uvicorn.Server, handle: Any) -> None:
+    thread, sock = handle
+    server.should_exit = True
+    thread.join(WAIT)
+    sock.close()
+    assert not thread.is_alive()
+
+
+def test_shutdown_ends_an_open_event_stream_and_the_server_exits(env: None) -> None:
+    app = create_app()
+    server, handle, port = serve(app)
+    try:
+        stream = http.client.HTTPConnection("127.0.0.1", port, timeout=WAIT)
+        stream.request("GET", f"{API}/events", headers=AUTH)
+        resp = stream.getresponse()
+        assert resp.status == 200 and resp.readline().startswith(b": connected")
+        other = http.client.HTTPConnection("127.0.0.1", port, timeout=WAIT)
+        other.request("POST", f"{API}/shutdown", headers=AUTH)
+        assert other.getresponse().status == 202
+        resp.read()  # the hub closed, so the stream ends
+        thread = handle[0]
+        thread.join(WAIT)  # uvicorn exits by itself: nothing here sets should_exit
+        assert not thread.is_alive() and server.should_exit
+        stream.close()
+        other.close()
+    finally:
+        finish(server, handle)
+
+
+def test_the_log_file_has_request_lines_without_secrets(env: None, restore_logging: None) -> None:
+    app = create_app()
+
+    @app.get(f"{API}/_boom")
+    def boom() -> None:
+        try:
+            raise ValueError("headers x-api-key: FAKEKEY")
+        except ValueError as e:
+            raise RuntimeError("wrapped") from e
+
+    config = logsetup.log_config()
+    path = logsetup.log_file()
+    assert path == Path(config["handlers"]["file"]["filename"])
+    assert path.parent.name == "logs" and path.name == "tala.log"
+    server, handle, port = serve(app, config)
+    try:
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=WAIT)
+        for target, headers in (
+            (f"{API}/health?token=SECRETQ", {}),
+            (f"{API}/_boom?token=SECRETQ", AUTH),
+        ):
+            c.request("GET", target, headers=headers)
+            c.getresponse().read()
+        c.close()
+    finally:
+        finish(server, handle)
+    text = path.read_text(encoding="utf-8")
+    assert "GET /api/v1/health -> 200" in text and "GET /api/v1/_boom -> 500" in text
+    assert re.search(r"unexpected RuntimeError in request \w+", text)
+    for forbidden in ("SECRETQ", "FAKEKEY", "x-api-key", "Traceback", TOKEN):
+        assert forbidden not in text
+
+
+def test_formatter_never_writes_a_traceback() -> None:
+    try:
+        try:
+            raise ValueError("x-api-key: FAKEKEY")
+        except ValueError as e:
+            raise RuntimeError("wrapped") from e
+    except RuntimeError:
+        record = logging.LogRecord("t", logging.ERROR, "f", 1, "failed", None, sys.exc_info())
+        record.stack_info = "stack FAKEKEY"
+    out = logsetup.SafeFormatter(logsetup.FORMAT).format(record)
+    assert "[RuntimeError: traceback not logged]" in out and "stack" not in out
+    assert "FAKEKEY" not in out and "Traceback" not in out
+
+
+def test_log_config_names_the_rotating_utf8_file_and_stderr() -> None:
+    cfg = logsetup.log_config()
+    handler = cfg["handlers"]["file"]
+    assert handler["class"] == "logging.handlers.RotatingFileHandler"
+    assert handler["encoding"] == "utf-8" and handler["maxBytes"] > 0
+    assert cfg["handlers"]["stderr"]["stream"] == "ext://sys.stderr"
+    assert json.dumps(cfg)  # plain data, so uvicorn can apply it

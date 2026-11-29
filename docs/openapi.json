@@ -932,6 +932,24 @@
           }
         }
       }
+    },
+    "/api/v1/shutdown": {
+      "post": {
+        "summary": "Shutdown",
+        "operationId": "shutdown_api_v1_shutdown_post",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShutdownOut"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1890,6 +1908,19 @@
         "type": "object",
         "title": "SettingsPatch",
         "description": "Any subset of Settings. Unknown fields, and the read-only api_key_set, are refused."
+      },
+      "ShutdownOut": {
+        "properties": {
+          "stopping_recording": {
+            "type": "boolean",
+            "title": "Stopping Recording"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stopping_recording"
+        ],
+        "title": "ShutdownOut"
       },
       "SoundCheckOut": {
         "properties": {
