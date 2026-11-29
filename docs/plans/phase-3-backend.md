@@ -3,12 +3,13 @@
 > **Goal:** a local FastAPI service on `127.0.0.1` that records, transcribes, writes summaries on request and keeps the meeting history, exactly as `docs/api-contract.md` v1.0 says.
 > **Author:** `architect`, 2026-11-28. **Inputs:** `.claude/CLAUDE.md`, `docs/api-contract.md` (DRAFT v0.1), `docs/api-contract-review.md` (accepted direction), `prototype/meeting_recorder.py`, `docs/designs/`.
 
-## Where we stopped (2026-11-29)
+## Where we stopped (2026-11-29): all tasks and gates done, waiting for the user's review
 
 - **Done (build → QA → review → fixes, each committed):** B1–B18.
 - **Q1:** done 2026-11-29 (1910 default + 11 `slow` tests; two shuffled runs, seeds 1129 and 77, via a throwaway seeded shuffle plugin because pytest-randomly isn't installed).
 - **R1:** done 2026-11-29 (privacy checklist all pass; Contract OK after fixes; 1923 default + 11 `slow` tests). User decision: Claude base URL fixed to `https://api.anthropic.com`, `ANTHROPIC_BASE_URL` ignored.
-- **Resume with:** 1) D1 (README backend section, CHANGELOG). 2) Phase summary for the user's review.
+- **D1:** done 2026-11-29 (`README.md` and `CHANGELOG.md` at the repo root; the README's run steps were checked against a real `python -m tala --port 0`).
+- **Next:** the user reviews Phase 3 and runs the "Backend (Phase 3): manual Windows checks" in `docs/testing.md` (Definition of done item 4). Then Phase 5 wires Electron to the backend.
 - **Checks:** from `backend\`: `.venv\Scripts\python.exe -m pytest` (~5 min; deselects `slow`), `.venv\Scripts\python.exe -m pytest -m slow` (~2.5 min, real subprocess), `.venv\Scripts\ruff.exe check .`, `.venv\Scripts\ruff.exe format --check .`, `.venv\Scripts\pyright.exe --pythonpath .venv\Scripts\python.exe`.
 - **Git:** commit only `backend/` and the docs the backend work touches; another session works in `frontend/`, `e2e/` and `docs/testing.md` and pushes `main`. No `Co-Authored-By` trailer (CLAUDE.md). Branch `backup/pre-reword` holds the pre-reword history and can be deleted once confirmed.
 - **Manual checks still owed on real hardware:** listed in the QA and review notes per task; Q1 collects them into `docs/testing.md`.
