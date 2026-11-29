@@ -129,8 +129,7 @@ test.describe('awkward titles', () => {
     expect(await t.page.locator('h1 b').count()).toBe(0)
   })
 
-  // BUG (frontend-dev): the h1 and the Started line have no break-words/min-w-0. Remove test.fail when fixed.
-  test.fail('a 200-character title with no spaces does not push the page sideways at 960 x 600', async () => {
+  test('a 200-character title with no spaces does not push the page sideways at 960 x 600', async () => {
     t = await launch('ready', 'light', [960, 600])
     await t.page.getByLabel('Title').fill('W'.repeat(200))
     await t.page.getByLabel('Attendees').fill('N'.repeat(300))

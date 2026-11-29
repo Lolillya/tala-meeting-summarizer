@@ -17,9 +17,17 @@ test.describe('real window', () => {
     expect(await t.page.title()).toBe('Tala')
     const win = await t.app.evaluate(({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows()[0]
-      return { min: w.getMinimumSize(), title: w.getTitle() }
+      return { content: w.getContentSize(), title: w.getTitle(), full: w.getMinimumSize() }
     })
-    expect(win.min).toEqual([960, 600])
+    // useContentSize: the minimum is the content area, so shrinking the window can't go below it.
+    await t.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(300, 300))
+    const shrunk = await t.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize())
+    // Electron on Windows rounds the content minimum up by 1 px at 125% scaling (961 x 601).
+    expect(shrunk[0]).toBeGreaterThanOrEqual(960)
+    expect(shrunk[0]).toBeLessThanOrEqual(962)
+    expect(shrunk[1]).toBeGreaterThanOrEqual(600)
+    expect(shrunk[1]).toBeLessThanOrEqual(602)
+    expect(win.full[0]).toBeGreaterThanOrEqual(960)
     expect(win.title).toBe('Tala')
     expect(t.errors).toEqual([])
   })
@@ -66,7 +74,7 @@ test.describe('real window', () => {
 
   test('960 x 600: record controls stay in view and the sidebar is the rail', async () => {
     t = await launch('recording-960x600')
-    await expect.poll(() => t.page.evaluate(() => [innerWidth, innerHeight])).toEqual([960, 600])
+    await expect.poll(() => t.page.evaluate(() => innerWidth >= 960 && innerWidth <= 962 && innerHeight >= 600 && innerHeight <= 602)).toBe(true) // content area, not the frame
     await expect(t.page.getByRole('button', { name: /Stop/ })).toBeInViewport()
     await expect(t.page.locator('nav >> text=Meetings')).toBeHidden()
     expect(await t.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
