@@ -8,8 +8,10 @@
 - **Done (build → QA → review → fixes, each committed):** B1–B17.
 - **B18:** built and QA'd (commit `5abce6b`); code review not done yet.
 - **Resume with:** 1) B18 code review (focus list in the lead's notes: bind/port hijack, log privacy at INFO, SafeFormatter, stdin EOF when Electron dies, shutdown budget 20 s + 5 s vs Electron's 30 s, slow subprocess tests behind a `slow` marker), then fix and commit B18. 2) Q1 (QA: contract route test, rule tests, random-order runs, `docs/testing.md` manual checklist). 3) R1 (privacy + `tala-contract-check`). 4) D1 (README backend section, CHANGELOG). 5) Phase summary for the user's review.
-- **Checks:** from `backend\`: `.venv\Scripts\python.exe -m pytest` (~5.5 min with the subprocess probes), `.venv\Scriptsuff.exe check .`, `.venv\Scriptsuff.exe format --check .`, `.venv\Scripts\pyright.exe --pythonpath .venv\Scripts\python.exe`.
-- **Git:** commit only `backend/` and the docs the backend work touches; `frontend/`, `e2e/` and `docs/testing.md` have another session's uncommitted work. No `Co-Authored-By` trailer (CLAUDE.md). Local `main` and `origin/main` have diverged (another session pushed); reconcile before pushing. Branch `backup/pre-reword` holds the pre-reword history and can be deleted once confirmed.
+- **Checks:** from `backend\`: `.venv\Scripts\python.exe -m pytest` (~5.5 min with the subprocess probes), `.venv\Scripts\ruff.exe check .`, `.venv\Scripts\ruff.exe format --check .`, `.venv\Scripts\pyright.exe --pythonpath .venv\Scripts\python.exe`.
+uff.exe check .`, `.venv\Scripts
+uff.exe format --check .`, `.venv\Scripts\pyright.exe --pythonpath .venv\Scripts\python.exe`.
+- **Git:** commit only `backend/` and the docs the backend work touches; `frontend/`, `e2e/` and `docs/testing.md` have another session's uncommitted work. No `Co-Authored-By` trailer (CLAUDE.md). Local `main` is ahead of `origin/main` (B17 fixes, B18, this note); nothing pushed. Branch `backup/pre-reword` holds the pre-reword history and can be deleted once confirmed.
 - **Manual checks still owed on real hardware:** listed in the QA and review notes per task; Q1 collects them into `docs/testing.md`.
 
 ## Definition of done for Phase 3
