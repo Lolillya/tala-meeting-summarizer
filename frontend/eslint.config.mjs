@@ -13,5 +13,5 @@ export default tseslint.config(
     plugins: { 'react-hooks': reactHooks },
     rules: { ...reactHooks.configs.recommended.rules, '@typescript-eslint/no-explicit-any': 'error' }
   },
-  { files: ['src/main/**/*.ts', 'src/preload/**/*.ts', '*.ts', '*.mts'], languageOptions: { globals: globals.node } }
+  { files: ['src/main/**/*.ts', 'src/preload/**/*.ts', 'scripts/*.mjs', '*.ts', '*.mts'], languageOptions: { globals: globals.node } }
 )
