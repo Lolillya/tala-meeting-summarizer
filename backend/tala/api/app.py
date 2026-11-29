@@ -7,7 +7,8 @@ Middleware, outermost first: TrustedHost, CORS, catch-all, auth, router.
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Sequence
+import time
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI
@@ -56,7 +57,10 @@ ROUTERS: tuple[APIRouter, ...] = (
 )
 # "localhost" is for the dev uvicorn command; Electron uses 127.0.0.1.
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
-SHUTDOWN_TIMEOUT_S = 5.0
+# One deadline for the whole shutdown. Electron kills the backend after 30 s: 22 s here plus
+# uvicorn's 3 s graceful wait (__main__) leaves a margin.
+SHUTDOWN_BUDGET_S = 22.0
+SHUTDOWN_TIMEOUT_S = 5.0  # cap for the workers
 RECORDER_SHUTDOWN_TIMEOUT_S = 20.0
 
 
@@ -78,17 +82,24 @@ def shutdown_all(
     hub: EventHub,
     recorder_timeout: float = RECORDER_SHUTDOWN_TIMEOUT_S,
     runner_timeout: float = SHUTDOWN_TIMEOUT_S,
+    budget: float = SHUTDOWN_BUDGET_S,
+    clock: Callable[[], float] = time.monotonic,
 ) -> None:
     """The one shutdown order: save a recording in progress, end the /events streams, stop the
     job workers. The lifespan uses it, and B18's POST /shutdown calls it before telling uvicorn
-    to exit. Safe to call twice. A sound check is stopped first so the mic is released."""
+    to exit. Safe to call twice. A sound check is stopped first so the mic is released.
+    Everything shares one `budget`: the recorder gets at most `recorder_timeout` of it, the
+    workers whatever is left (at most `runner_timeout`)."""
+    deadline = clock() + budget
     try:
         try:
+            # Outside the budget: it waits on devices._audio_lock, normally held only briefly.
             devices.stop_soundcheck("request")
         finally:
-            recorder.shutdown(recorder_timeout)
+            recorder.shutdown(max(0.0, min(recorder_timeout, deadline - clock())))
     finally:
-        close_streams_and_stop(runner, hub, runner_timeout)
+        left = max(0.0, deadline - clock())
+        close_streams_and_stop(runner, hub, min(runner_timeout, left))
 
 
 def _recover_at_startup() -> None:
@@ -121,12 +132,16 @@ def create_app(
     )
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(a: FastAPI) -> AsyncIterator[None]:
         try:
             await asyncio.to_thread(_recover_at_startup)  # before any route serves or job runs
             yield
         finally:
-            shutdown_all(recorder, runner, hub)
+            t = a.state.shutdown_thread
+            if t is None:
+                shutdown_all(recorder, runner, hub)
+            else:  # begin_shutdown is mid-save: wait, or uvicorn's exit kills its daemon threads
+                await asyncio.to_thread(t.join, SHUTDOWN_BUDGET_S)
 
     app = FastAPI(title="Tala", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.hub = hub

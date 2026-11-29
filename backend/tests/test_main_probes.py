@@ -7,8 +7,6 @@ shutting-down stays in-process (test_main.py): a subprocess can't have fake audi
 
 import http.client
 import json
-import logging
-import logging.config
 import os
 import queue
 import re
@@ -23,8 +21,6 @@ from typing import Any
 
 import pytest
 
-from tala import logsetup
-
 BACKEND = Path(__file__).resolve().parent.parent
 PYTHON = BACKEND / ".venv" / "Scripts" / "python.exe"
 TOKEN = "k" * 8 + "SeCrEtToKeN" + "z" * 24  # 43 chars, recognisable in a log
@@ -35,7 +31,10 @@ AUTH = {"Authorization": f"Bearer {TOKEN}"}
 START_S = 60.0  # cold imports on a busy machine
 EXIT_S = 10.0
 
-pytestmark = pytest.mark.skipif(not PYTHON.exists(), reason="backend venv python not found")
+pytestmark = [
+    pytest.mark.slow,  # real processes: run with `pytest -m slow`
+    pytest.mark.skipif(not PYTHON.exists(), reason="backend venv python not found"),
+]
 
 
 class Proc:
@@ -306,25 +305,9 @@ def _plain_failure(pr: Proc, code: int) -> str:
     return err
 
 
-@pytest.mark.parametrize(
-    "env",
-    [
-        {"TALA_SESSION_TOKEN": None},
-        {"TALA_SESSION_TOKEN": "short"},
-        {"TALA_SESSION_TOKEN": "   "},
-        {"TALA_ALLOWED_ORIGIN": None},
-        {"TALA_ALLOWED_ORIGIN": "*"},
-        {"TALA_ALLOWED_ORIGIN": "null"},
-        {"TALA_ALLOWED_ORIGIN": "NULL"},
-        {"TALA_ALLOWED_ORIGIN": "app://tala/path"},
-        {"TALA_ALLOWED_ORIGIN": "app://a,app://b"},
-    ],
-    ids=lambda e: "{}={}".format(*next(iter(e.items()))),
-)
-def test_a_bad_environment_exits_2_with_one_plain_line(
-    spawn: Spawn, env: dict[str, str | None]
-) -> None:
-    err = _plain_failure(spawn("--port", "0", env=env), 2)
+# The variations (short, blank, "*", "null", paths, lists) are in-process in test_main.py.
+def test_a_bad_environment_exits_2_with_one_plain_line(spawn: Spawn) -> None:
+    err = _plain_failure(spawn("--port", "0", env={"TALA_SESSION_TOKEN": None}), 2)
     assert len(err.strip().splitlines()) == 1 and err.startswith("Tala can't start:")
     assert TOKEN not in err
 
@@ -338,70 +321,8 @@ def test_a_taken_port_exits_3_with_one_plain_line(spawn: Spawn) -> None:
     assert len(err.strip().splitlines()) == 1 and str(port) in err
 
 
-@pytest.mark.parametrize(
-    "args",
-    [
-        ["--port", "70000"],
-        ["--port", "-1"],
-        ["--port", "abc"],
-        ["--host", "0.0.0.0"],
-        ["--ho", "0.0.0.0"],
-    ],
-    ids=" ".join,
-)
-def test_bad_arguments_exit_2_and_never_bind(spawn: Spawn, args: list[str]) -> None:
-    err = _plain_failure(spawn(*args), 2)
-    assert "usage:" in err
+def test_bad_arguments_exit_2_and_never_bind(spawn: Spawn) -> None:
+    assert "usage:" in _plain_failure(spawn("--port", "70000"), 2)
 
 
 # ---- the log file: rotation, UTF-8, no tracebacks -------------------------------------------
-
-
-@pytest.fixture
-def restore_logging() -> Iterator[None]:
-    root = logging.getLogger()
-    handlers, level = list(root.handlers), root.level
-    names = ("uvicorn", "uvicorn.error", "uvicorn.access")
-    levels = {n: logging.getLogger(n).level for n in names}
-    yield
-    for h in list(root.handlers):
-        if h not in handlers:
-            root.removeHandler(h)
-            h.close()
-    root.setLevel(level)
-    for n, lv in levels.items():
-        logging.getLogger(n).setLevel(lv)
-
-
-def test_the_log_rotates_at_1_mb_and_keeps_three_old_files(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, restore_logging: None
-) -> None:
-    monkeypatch.setenv("TALA_DATA_DIR", str(tmp_path / "rot Ünï"))
-    logging.config.dictConfig(logsetup.log_config())
-    log = logging.getLogger("tala.probe")
-    line = "x" * 1000 + " é日本"
-    for _ in range(5200):  # ~5.5 MB
-        log.info(line)
-    folder = logsetup.log_file().parent
-    names = sorted(p.name for p in folder.iterdir())
-    assert names == ["tala.log", "tala.log.1", "tala.log.2", "tala.log.3"], names
-    for p in folder.iterdir():
-        assert p.stat().st_size <= logsetup.MAX_BYTES + 2000
-        assert "é日本" in p.read_text("utf-8")
-
-
-def test_an_exception_with_a_secret_in_its_cause_is_logged_as_its_type_only(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, restore_logging: None
-) -> None:
-    monkeypatch.setenv("TALA_DATA_DIR", str(tmp_path))
-    logging.config.dictConfig(logsetup.log_config())
-    try:
-        try:
-            raise ValueError(f"headers: x-api-key: {API_KEY}")
-        except ValueError as cause:
-            raise RuntimeError("wrapped") from cause
-    except RuntimeError:
-        logging.getLogger("tala.probe").exception("boom", stack_info=True)
-    text = logsetup.log_file().read_text("utf-8")
-    assert "boom" in text and "RuntimeError" in text
-    assert API_KEY not in text and "Traceback" not in text and 'File "' not in text

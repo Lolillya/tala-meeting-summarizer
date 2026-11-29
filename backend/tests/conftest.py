@@ -148,3 +148,25 @@ def fake_claude(monkeypatch: pytest.MonkeyPatch) -> claude.FakeAnthropic:
     client = claude.FakeAnthropic()
     monkeypatch.setattr("anthropic.Anthropic", lambda *a, **kw: client)
     return client
+
+
+@pytest.fixture
+def restore_logging() -> Iterator[None]:
+    """Undo what `logging.config` and `logsetup.install_excepthooks` do to the process."""
+    import logging
+    import threading
+
+    root = logging.getLogger()
+    handlers, level = list(root.handlers), root.level
+    names = ("uvicorn", "uvicorn.error", "uvicorn.access")
+    levels = {n: logging.getLogger(n).level for n in names}
+    hooks = sys.excepthook, threading.excepthook, sys.unraisablehook
+    yield
+    for h in list(root.handlers):
+        if h not in handlers:
+            root.removeHandler(h)
+            h.close()
+    root.setLevel(level)
+    for n, lv in levels.items():
+        logging.getLogger(n).setLevel(lv)
+    sys.excepthook, threading.excepthook, sys.unraisablehook = hooks

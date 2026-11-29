@@ -6,6 +6,8 @@ the catch-all middleware (path only, no query string); uvicorn's access log is o
 """
 
 import logging
+import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -17,11 +19,42 @@ BACKUPS = 3
 
 
 class SafeFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        # Formatter caches the text in record.exc_text: another handler's formatter may have put
+        # a real traceback there. Never write it, and leave the record as we found it.
+        cached = record.exc_text
+        record.exc_text = None
+        try:
+            return super().format(record)
+        finally:
+            record.exc_text = cached
+
     def formatException(self, ei: Any) -> str:
-        return f"[{ei[0].__name__}: traceback not logged]"
+        return f"[{getattr(ei[0], '__name__', 'Exception')}: traceback not logged]"
 
     def formatStack(self, stack_info: str) -> str:
         return ""
+
+
+def install_excepthooks() -> None:
+    """Unhandled exceptions are logged as their type only (an SDK exception's `__cause__` can
+    carry the API key header)."""
+    log = logging.getLogger("tala")
+
+    def on_thread(a: threading.ExceptHookArgs) -> None:
+        if a.exc_type is SystemExit:  # the default hook ignores it too
+            return
+        log.error(
+            "unhandled %s in thread %s",
+            getattr(a.exc_type, "__name__", "Exception"),
+            getattr(a.thread, "name", "?"),
+        )
+
+    sys.excepthook = lambda t, _v, _tb: log.error("unhandled %s", t.__name__)
+    threading.excepthook = on_thread
+    sys.unraisablehook = lambda u: log.error(
+        "unraisable %s", getattr(u.exc_type, "__name__", "Exception")
+    )
 
 
 def log_file() -> Path:

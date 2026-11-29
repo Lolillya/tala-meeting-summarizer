@@ -11,6 +11,8 @@ Short list of what Electron and the installer must do for the backend. Contract:
 - There is no `--host`: the backend always binds `127.0.0.1`.
 - Port: use `--port 0`. The backend binds first, then prints one line on stdout, `TALA_PORT=<n>`, before it serves. Read stdout until that line. Electron must not pick a port itself (races).
 - **stdin must be a pipe** (`stdio: ['pipe', 'pipe', 'pipe']`). The backend shuts down when stdin reaches end of file, which is how it notices Electron died. `'ignore'` or `/dev/null` closes stdin at once and the backend exits straight away.
+- **Keep reading both pipes.** Electron must keep reading the child's stdout and stderr until it exits (or use `'ignore'` for stderr). If a pipe fills up, the backend blocks inside its logging and stops answering.
+- **Console build only.** A PyInstaller `--noconsole` build may have `sys.stdin` and `sys.stdout` set to `None`: `print` would crash and the stdin watcher would never run. Use a console build and start it with `windowsHide: true`. The backend exits 3 with one line on stderr if stdout is missing, and logs a warning if stdin is missing (it then can't notice Electron closing). Phase 6 must confirm this on the real installer build.
 - Poll `GET /api/v1/health` (no token) until it answers `200`. Budget: **at least 60 s** on first launch (cold start, antivirus scan of the bundle, start-up recovery). Show Tala's "starting" state meanwhile; fail with a plain message after the budget.
 - Hold `app.requestSingleInstanceLock()`. A second Electron must quit (or focus the first window), so a second backend never runs start-up recovery over a live one.
 - Load the renderer from a custom protocol, `app://tala` (registered as privileged and standard), not `file://`. A `file://` page sends `Origin: null`, which the backend refuses on purpose.
@@ -22,7 +24,7 @@ Short list of what Electron and the installer must do for the backend. Contract:
 3. Wait up to **30 s** for the process to exit (saving a long recording converts two WAVs). Then kill it. A killed backend is safe: start-up recovery repairs the files at the next launch.
 4. Closing the child's stdin does the same as `/shutdown`.
 
-Order inside the backend: stop the sound check, stop the recording (files closed, `transcribe` job queued), close the event hub (ends `/events` streams, which uvicorn would otherwise wait for), stop the job workers (5 s), tell uvicorn to exit.
+Order inside the backend: stop the sound check, stop the recording (files closed, `transcribe` job queued), close the event hub (ends `/events` streams, which uvicorn would otherwise wait for), stop the job workers, tell uvicorn to exit. All of it shares one budget: **22 s** for the steps before uvicorn (the recording gets up to 20 s, the workers whatever is left, at most 5 s), plus at most **3 s** for uvicorn's own graceful wait, so the process exits within about 25 s, inside Electron's 30 s. A second shutdown pass (the server's own stop) is skipped when this one already ran.
 
 **Logs:** `%LOCALAPPDATA%\Tala\logs\tala.log` (rotating, 1 MB x 4, UTF-8), and stderr. No tokens, query strings, transcript text or tracebacks. Electron may capture stderr for its own log.
 

@@ -28,7 +28,8 @@ include = ["tala*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--strict-markers --strict-config"
+addopts = "--strict-markers --strict-config -m 'not slow'"
+markers = ["slow: real `python -m tala` subprocesses; run with `pytest -m slow`"]
 xfail_strict = true
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

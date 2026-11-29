@@ -8,6 +8,7 @@ stdin. Development without Electron: `uvicorn tala.api.app:create_app --factory 
 
 import argparse
 import logging
+import logging.config
 import socket
 import sys
 import threading
@@ -22,6 +23,7 @@ from tala.api.app import create_app
 from tala.api.routes_shutdown import begin_shutdown
 
 HOST = "127.0.0.1"
+GRACEFUL_S = 3
 log = logging.getLogger(__name__)
 
 
@@ -45,7 +47,14 @@ def watch_stdin(stream: IO[str] | IO[bytes] | None, on_eof: Callable[[], object]
 
 def build_server(app: FastAPI, log_config: dict[str, object] | None) -> uvicorn.Server:
     server = uvicorn.Server(
-        uvicorn.Config(app, host=HOST, access_log=False, log_config=log_config, lifespan="on")
+        uvicorn.Config(
+            app,
+            host=HOST,
+            access_log=False,
+            log_config=log_config,
+            lifespan="on",
+            timeout_graceful_shutdown=GRACEFUL_S,  # counted in app.SHUTDOWN_BUDGET_S's margin
+        )
     )
     app.state.exit_server = lambda: setattr(server, "should_exit", True)
     return server
@@ -63,7 +72,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     except config.ConfigError as e:
         print(f"Tala can't start: {e}", file=sys.stderr)
         return 2
+    if sys.stdout is None:  # a windowed build: print(TALA_PORT=...) would crash
+        if sys.stderr is not None:
+            print(
+                "Tala can't start: there is no standard output to report the port on.",
+                file=sys.stderr,
+            )
+        return 3
     sock = socket.socket()
+    if sys.platform == "win32":  # else another process could bind the same port (SO_REUSEADDR)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)  # type: ignore[attr-defined]
     try:
         sock.bind((HOST, port))
         sock.listen(128)
@@ -71,8 +89,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         sock.close()
         print(f"Tala can't start: port {port} is not available ({e.strerror}).", file=sys.stderr)
         return 3
-    app = create_app()
-    server = build_server(app, logsetup.log_config())
+    try:
+        cfg = logsetup.log_config()
+        if cfg:
+            logging.config.dictConfig(
+                cfg
+            )  # before create_app: nothing hits the last-resort handler
+        logsetup.install_excepthooks()
+        app = create_app()
+    except (OSError, ValueError):  # dictConfig turns an unopenable log file into ValueError
+        sock.close()
+        print("Tala can't start: it can't write to its data folder.", file=sys.stderr)
+        return 3
+    if sys.stdin is None:
+        log.warning("There is no standard input: Tala won't notice if Electron closes.")
+    server = build_server(app, None)  # logging is already set up above
     print(f"TALA_PORT={sock.getsockname()[1]}", flush=True)
     watch_stdin(sys.stdin, lambda: begin_shutdown(app))
     try:

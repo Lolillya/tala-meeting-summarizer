@@ -5,10 +5,12 @@ import http.client
 import io
 import json
 import logging
+import logging.config
 import re
 import socket
 import sys
 import threading
+import types
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -20,7 +22,7 @@ from fastapi.testclient import TestClient
 from tala import __main__ as tala_main
 from tala import devices, logsetup
 from tala.__main__ import build_server, main, watch_stdin
-from tala.api.app import ROUTERS, create_app
+from tala.api.app import ROUTERS, create_app, shutdown_all
 from tala.api.routes_shutdown import router as shutdown_router
 from tala.events import EventHub
 from tests.test_recording import (  # noqa: F401  (fixtures)
@@ -45,18 +47,6 @@ def env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TALA_ALLOWED_ORIGIN", ORIGIN)
 
 
-@pytest.fixture
-def restore_logging() -> Iterator[None]:
-    root = logging.getLogger()
-    handlers, level = list(root.handlers), root.level
-    yield
-    for h in list(root.handlers):
-        if h not in handlers:
-            root.removeHandler(h)
-            h.close()
-    root.setLevel(level)
-
-
 # ---- the command line -----------------------------------------------------------------------
 
 
@@ -69,7 +59,10 @@ def fake_run(seen: dict[str, Any]) -> Any:
 
 
 def test_serves_127_0_0_1_only_with_the_access_log_off_and_prints_the_port(
-    env: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    env: None,
+    restore_logging: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     seen: dict[str, Any] = {}
     monkeypatch.setattr(uvicorn.Server, "run", fake_run(seen))
@@ -79,6 +72,7 @@ def test_serves_127_0_0_1_only_with_the_access_log_off_and_prints_the_port(
     host, port = seen["name"]
     assert host == "127.0.0.1" and port > 0
     assert seen["config"].host == "127.0.0.1" and seen["config"].access_log is False
+    assert seen["config"].timeout_graceful_shutdown == 3
     assert capsys.readouterr().out.splitlines() == [f"TALA_PORT={port}"]
     assert seen["watched"]
 
@@ -86,7 +80,13 @@ def test_serves_127_0_0_1_only_with_the_access_log_off_and_prints_the_port(
 def test_there_is_no_host_option_and_the_port_is_checked(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    for bad in (["--host", "0.0.0.0"], ["--port", "70000"], ["--port", "x"]):
+    for bad in (
+        ["--host", "0.0.0.0"],
+        ["--ho", "0.0.0.0"],
+        ["--port", "70000"],
+        ["--port", "-1"],
+        ["--port", "x"],
+    ):
         with pytest.raises(SystemExit) as e:
             main(bad)
         assert e.value.code == 2
@@ -99,7 +99,12 @@ def test_there_is_no_host_option_and_the_port_is_checked(
         (None, ORIGIN, "TALA_SESSION_TOKEN is not set"),
         ("short", ORIGIN, "too short"),
         (TOKEN, None, "TALA_ALLOWED_ORIGIN is not set"),
+        ("   ", ORIGIN, "TALA_SESSION_TOKEN"),
         (TOKEN, "*", "one origin"),
+        (TOKEN, "null", "TALA_ALLOWED_ORIGIN"),
+        (TOKEN, "NULL", "TALA_ALLOWED_ORIGIN"),
+        (TOKEN, "app://tala/path", "TALA_ALLOWED_ORIGIN"),
+        (TOKEN, "app://a,app://b", "TALA_ALLOWED_ORIGIN"),
     ],
 )
 def test_refuses_to_start_without_a_valid_token_or_origin(
@@ -128,6 +133,93 @@ def test_a_busy_port_is_a_plain_message(env: None, capsys: pytest.CaptureFixture
         assert main(["--port", str(taken.getsockname()[1])]) == 3
     err = capsys.readouterr().err
     assert "is not available" in err and "Traceback" not in err
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="SO_EXCLUSIVEADDRUSE is Windows-only")
+def test_the_port_cannot_be_taken_over_with_reuseaddr(
+    env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, Any] = {}
+
+    def run(self: uvicorn.Server, sockets: list[socket.socket] | None = None) -> None:
+        assert sockets
+        thief = socket.socket()
+        thief.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            with pytest.raises(OSError):
+                thief.bind(sockets[0].getsockname())
+        finally:
+            thief.close()
+        seen["ok"] = True
+
+    monkeypatch.setattr(uvicorn.Server, "run", run)
+    monkeypatch.setattr(tala_main, "watch_stdin", lambda *a: None)
+    monkeypatch.setattr(logsetup, "log_config", lambda: None)
+    assert main(["--port", "0"]) == 0 and seen["ok"]
+
+
+def test_an_unwritable_data_folder_is_a_plain_message(
+    env: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def boom() -> None:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(logsetup, "log_config", boom)
+    monkeypatch.setattr(uvicorn.Server, "run", lambda *a, **k: pytest.fail("must not serve"))
+    assert main(["--port", "0"]) == 3
+    out = capsys.readouterr()
+    assert out.err.startswith("Tala can't start: ") and "Traceback" not in out.err
+    assert out.err.count("\n") == 1 and out.out == ""
+
+
+def test_no_stdout_exits_3_with_one_line(
+    env: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "stdout", None)
+    assert main(["--port", "0"]) == 3
+    assert capsys.readouterr().err.count("\n") == 1
+
+
+def test_no_stdin_only_logs_a_warning(
+    env: None,
+    restore_logging: None,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(uvicorn.Server, "run", lambda *a, **k: None)
+    monkeypatch.setattr(logsetup, "log_config", lambda: None)
+    monkeypatch.setattr(sys, "stdin", None)
+    with caplog.at_level(logging.WARNING):
+        assert main(["--port", "0"]) == 0
+    assert "won't notice" in caplog.text
+
+
+def test_unhandled_exceptions_are_logged_as_their_type_only(
+    restore_logging: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    logsetup.install_excepthooks()
+    err = ValueError("x-api-key: FAKEKEY")
+    with caplog.at_level(logging.ERROR):
+        sys.excepthook(ValueError, err, err.__traceback__)
+        worker = threading.Thread(name="tala-x")
+        threading.excepthook(threading.ExceptHookArgs((ValueError, err, None, worker)))
+        threading.excepthook(threading.ExceptHookArgs((SystemExit, SystemExit(), None, worker)))
+        sys.unraisablehook(types.SimpleNamespace(exc_type=ValueError, exc_value=err))  # type: ignore[arg-type]
+    assert "unhandled ValueError in thread tala-x" in caplog.text
+    assert "unraisable ValueError" in caplog.text and "SystemExit" not in caplog.text
+    assert "FAKEKEY" not in caplog.text
+
+
+def test_a_log_file_that_cannot_be_opened_is_a_plain_message(
+    env: None, restore_logging: None, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (logsetup.log_file()).mkdir(
+        parents=True
+    )  # a folder where the file should be: real dictConfig fails
+    assert main(["--port", "0"]) == 3
+    out = capsys.readouterr()
+    assert out.err.strip() == "Tala can't start: it can't write to its data folder."
+    assert out.out == ""
 
 
 def test_dev_factory_command_still_loads(env: None) -> None:
@@ -331,3 +423,148 @@ def test_log_config_names_the_rotating_utf8_file_and_stderr() -> None:
     assert handler["encoding"] == "utf-8" and handler["maxBytes"] > 0
     assert cfg["handlers"]["stderr"]["stream"] == "ext://sys.stderr"
     assert json.dumps(cfg)  # plain data, so uvicorn can apply it
+
+
+def test_formatter_ignores_a_cached_traceback_and_keeps_the_record_unchanged() -> None:
+    try:
+        raise ValueError("FAKEKEY")
+    except ValueError:
+        record = logging.LogRecord("t", logging.ERROR, "f", 1, "failed", None, sys.exc_info())
+    record.exc_text = "Traceback (most recent call last): FAKEKEY"
+    out = logsetup.SafeFormatter(logsetup.FORMAT).format(record)
+    assert "FAKEKEY" not in out and "[ValueError: traceback not logged]" in out
+    assert record.exc_text == "Traceback (most recent call last): FAKEKEY"
+
+
+def test_formatter_survives_an_empty_exc_info() -> None:
+    empty: Any = (None, None, None)
+    record = logging.LogRecord("t", logging.ERROR, "f", 1, "failed", None, empty)
+    out = logsetup.SafeFormatter(logsetup.FORMAT).format(record)
+    assert "failed" in out and "traceback not logged" in out
+
+
+# ---- one shutdown deadline ------------------------------------------------------------------
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.t = 0.0
+
+    def __call__(self) -> float:
+        return self.t
+
+
+def test_shutdown_all_shares_one_budget_between_recorder_and_workers() -> None:
+    clock = Clock()
+    seen: dict[str, float] = {}
+
+    class Rec:
+        def shutdown(self, timeout: float) -> None:
+            seen["recorder"] = timeout
+            clock.t += timeout  # the recorder uses all it is given
+
+    class Hub:
+        def close(self) -> None: ...
+
+    class Runner:
+        def shutdown(self, wait: bool = True, timeout: float = 0) -> None:
+            seen["runner"] = timeout
+
+    shutdown_all(Rec(), Runner(), Hub(), clock=clock)  # type: ignore[arg-type]
+    assert seen == {"recorder": 20.0, "runner": 2.0}  # 22 s, plus 3 s for uvicorn: under 30 s
+
+
+def test_runner_shutdown_gives_all_workers_one_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tala import jobs
+
+    clock = Clock()
+    waited: list[float] = []
+    monkeypatch.setattr(jobs.time, "monotonic", clock)
+
+    class Worker:
+        def join(self, timeout: float) -> None:
+            waited.append(timeout)
+            clock.t += timeout  # a worker that never finishes
+
+    runner = jobs.JobRunner(EventHub())
+    runner._threads = {k: Worker() for k in ("a", "b", "c")}  # type: ignore[misc]
+    runner.shutdown(wait=True, timeout=5.0)
+    assert waited == [5.0, 0.0, 0.0]
+
+
+def test_the_lifespan_does_not_repeat_a_shutdown_that_already_ran(env: None) -> None:
+    app = create_app()
+    calls: list[str] = []
+    app.state.recorder.shutdown = lambda *a, **k: calls.append("recorder")
+    with TestClient(app, base_url="http://127.0.0.1", headers=AUTH) as c:
+        assert c.post(f"{API}/shutdown").status_code == 202
+        app.state.shutdown_thread.join(WAIT)
+        assert calls == ["recorder"]
+    assert calls == ["recorder"]
+
+
+# ---- the log file: rotation, UTF-8, no tracebacks ----------------------------------------
+
+
+API_KEY = "sk-test-PROBE-KEY-0123456789"
+
+
+def test_the_log_rotates_at_1_mb_and_keeps_three_old_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, restore_logging: None
+) -> None:
+    monkeypatch.setenv("TALA_DATA_DIR", str(tmp_path / "rot Ünï"))
+    logging.config.dictConfig(logsetup.log_config())
+    log = logging.getLogger("tala.probe")
+    line = "x" * 1000 + " é日本"
+    for _ in range(5200):  # ~5.5 MB
+        log.info(line)
+    folder = logsetup.log_file().parent
+    names = sorted(p.name for p in folder.iterdir())
+    assert names == ["tala.log", "tala.log.1", "tala.log.2", "tala.log.3"], names
+    for p in folder.iterdir():
+        assert p.stat().st_size <= logsetup.MAX_BYTES + 2000
+        assert "é日本" in p.read_text("utf-8")
+
+
+def test_an_exception_with_a_secret_in_its_cause_is_logged_as_its_type_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, restore_logging: None
+) -> None:
+    monkeypatch.setenv("TALA_DATA_DIR", str(tmp_path))
+    logging.config.dictConfig(logsetup.log_config())
+    try:
+        try:
+            raise ValueError(f"headers: x-api-key: {API_KEY}")
+        except ValueError as cause:
+            raise RuntimeError("wrapped") from cause
+    except RuntimeError:
+        logging.getLogger("tala.probe").exception("boom", stack_info=True)
+    text = logsetup.log_file().read_text("utf-8")
+    assert "boom" in text and "RuntimeError" in text
+    assert API_KEY not in text and "Traceback" not in text and 'File "' not in text
+
+
+def test_the_lifespan_waits_for_a_shutdown_that_is_still_running(env: None) -> None:
+    app = create_app()
+    started, release, finished = threading.Event(), threading.Event(), threading.Event()
+
+    def slow_shutdown(*a: Any, **k: Any) -> None:
+        started.set()
+        release.wait(WAIT)
+        finished.set()
+
+    app.state.recorder.shutdown = slow_shutdown
+    exited = threading.Event()
+
+    def run() -> None:
+        with TestClient(app, base_url="http://127.0.0.1", headers=AUTH) as c:
+            c.post(f"{API}/shutdown")
+            assert started.wait(WAIT)
+        exited.set()  # the lifespan has ended
+
+    t = threading.Thread(target=run)
+    t.start()
+    assert started.wait(WAIT)
+    assert not exited.wait(0.2) and not finished.is_set()  # uvicorn leaving must not cut it short
+    release.set()
+    t.join(WAIT)
+    assert finished.is_set() and exited.is_set()

@@ -34,6 +34,7 @@ import datetime as dt
 import logging
 import queue
 import threading
+import time
 import uuid
 from collections.abc import Callable
 from typing import Any, Literal
@@ -251,7 +252,8 @@ class JobRunner:
         """Stop the workers. Queued jobs that haven't started are abandoned (state `failed`,
         no events, no hooks; start-up recovery fixes the meeting rows). A running job gets
         `ctx.cancelled` and `timeout` seconds to finish; a thread can't be killed, so a job
-        that ignores it is left behind (the threads are daemons)."""
+        that ignores it is left behind (the threads are daemons). `timeout` is one budget shared
+        by all the workers."""
         with self._lock:
             self._stopping = True
             for q in self._queues.values():
@@ -265,8 +267,9 @@ class JobRunner:
                 q.put(None)
             threads = list(self._threads.values())
         if wait:
+            deadline = time.monotonic() + timeout  # one budget for all workers, not `timeout` each
             for t in threads:
-                t.join(timeout)
+                t.join(max(0.0, deadline - time.monotonic()))
 
     # -- worker side ---------------------------------------------------------------------
 
