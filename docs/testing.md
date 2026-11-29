@@ -10,6 +10,11 @@
 | Backend (pytest) | `backend/tests/` | see `.claude/skills/tala-test-mocks` |
 
 Notes:
+- **Drive-letter case.** A shell opened in `c:\...` (lower-case drive) used to make Vitest load React twice (57 tests failed with "Invalid hook call"). `npm test` now runs `frontend/scripts/vitest.mjs`, which switches to the real path first. Checked on 2026-11-29 with an explicit `cwd`: `npm test` gives the same 13 files and 139 tests from `c:\` and `C:\`, and `npm test -- <file>` passes arguments through. Calling `npx vitest` directly from `c:\` still breaks component tests, so use `npm test`.
+- The e2e suite also runs the IPC checks with Electron started from a lower-case `c:\...` path (`hardening.spec.ts`), because the main process compares page paths and a case mismatch once refused every IPC call without any error.
+- The e2e suite starts one Electron window per test, so a full run takes 15 to 20 minutes on a busy PC. Run one file while working: `npx playwright test meetings`.
+- `@playwright/test` is pinned to 1.55.1 in `e2e/package.json`. Run `npm audit` in `e2e/` after changing it.
+- Window size: the window uses `useContentSize`, so 960 x 600 is the content area. Windows rounds it up by 1 px at 125% scaling (961 x 601).
 - The e2e suite launches `frontend/node_modules/electron/dist/electron.exe`. If it is missing, run `node install.js` inside `frontend/node_modules/electron`.
 - Set `TALA_SHOTS` to a folder to choose where screenshots go (default `e2e/shots`).
 - Tests use the in-memory fake in `frontend/src/api/fake/` or `frontend/src/renderer/test/stub-api.ts`. No audio hardware, Whisper, Claude or network.
