@@ -10,6 +10,7 @@ import logging
 import time
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
+from typing import Any
 
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -31,7 +32,7 @@ from tala.api import (
     routes_summary,
     routes_transcribe,
 )
-from tala.api.errors import install_error_handlers
+from tala.api.errors import ErrorResponse, install_error_handlers
 from tala.api.middleware import AuthMiddleware, CatchAllMiddleware
 from tala.events import EventHub
 from tala.jobs import JobRunner
@@ -110,6 +111,14 @@ def _recover_at_startup() -> None:
         log.error("start-up recovery failed: %s", type(e).__name__)
 
 
+# Declared once so FastAPI doesn't add its own 422 (HTTPValidationError): ours is ErrorResponse.
+_COMMON_ERRORS: dict[int | str, dict[str, Any]] = {
+    401: {"model": ErrorResponse, "description": "UNAUTHORIZED"},
+    422: {"model": ErrorResponse, "description": "VALIDATION_ERROR (details.fields)"},
+    500: {"model": ErrorResponse, "description": "INTERNAL_ERROR"},
+}
+
+
 def create_app(
     routers: Sequence[APIRouter] = ROUTERS,
     *,
@@ -151,7 +160,11 @@ def create_app(
     app.state.exit_server = None  # set by __main__: tells uvicorn to exit
     install_error_handlers(app)
     for router in routers:
-        app.include_router(router, prefix=PREFIX)
+        # /health is open and takes no input: it can only fail with a 500.
+        errors: dict[int | str, dict[str, Any]] = (
+            {500: _COMMON_ERRORS[500]} if router is routes_health.router else _COMMON_ERRORS
+        )
+        app.include_router(router, prefix=PREFIX, responses=errors)
 
     # add_middleware puts each one outside the previous, so add innermost first.
     app.add_middleware(AuthMiddleware, token=token)

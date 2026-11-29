@@ -63,6 +63,9 @@ class AuthMiddleware:
         return bool(supplied) and secrets.compare_digest((supplied or "").encode(), self.token)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "websocket":  # none exist; refuse rather than skip auth
+            await send({"type": "websocket.close", "code": 1008})
+            return
         if scope["type"] != "http" or self._allowed(scope):
             await self.app(scope, receive, send)
             return

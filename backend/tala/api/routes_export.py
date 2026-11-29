@@ -11,7 +11,7 @@ from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel
 
 from tala import export, storage
-from tala.api.errors import ApiError
+from tala.api.errors import ApiError, ErrorResponse
 from tala.api.locks import meeting_lock
 from tala.api.routes_meetings import (
     _TRANSCRIPT_STATES,
@@ -76,8 +76,11 @@ def _read_summary_md(meeting: storage.Meeting) -> str | None:
             "description": "The file, as an attachment",
             "content": {mt: {} for mt in export.MEDIA_TYPES.values()},
         },
-        404: {"description": "NOT_FOUND"},
-        409: {"description": "INVALID_STATE (no summary, or no transcript for txt)"},
+        404: {"model": ErrorResponse, "description": "NOT_FOUND"},
+        409: {
+            "model": ErrorResponse,
+            "description": "INVALID_STATE (no summary, or no transcript for txt)",
+        },
     },
 )
 def export_meeting(meeting_id: str, format: ExportFormat) -> Response:
@@ -157,9 +160,12 @@ def _build(meeting: storage.Meeting) -> tuple[bytes, str]:
 @router.post(
     "/meetings/{meeting_id}/export/save",
     responses={
-        404: {"description": "NOT_FOUND"},
-        409: {"description": "MEETING_BUSY, INVALID_STATE (no summary) or FILE_IN_USE"},
-        507: {"description": "DISK_FULL"},
+        404: {"model": ErrorResponse, "description": "NOT_FOUND"},
+        409: {
+            "model": ErrorResponse,
+            "description": "MEETING_BUSY, INVALID_STATE (no summary) or FILE_IN_USE",
+        },
+        507: {"model": ErrorResponse, "description": "DISK_FULL"},
     },
 )
 def save_export(meeting_id: str, request: Request) -> SavedExport:

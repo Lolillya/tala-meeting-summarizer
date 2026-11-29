@@ -42,13 +42,16 @@ Format the summary in Markdown with exactly these sections. Start with "## Overv
 Bulleted list. Write "None recorded." if there were none.
 
 ## Action items
-A table with columns: Action | Owner | Due. Use "Unassigned" or "Not stated" when the transcript doesn't say. Write "None recorded." if there were none.
+A table with columns: Action | Owner | Due. Use "Unassigned" or "Not stated" when the transcript doesn't say. Write due dates exactly as they were said; don't turn them into calendar dates. Write "None recorded." if there were none.
 
 ## Open questions and risks
 Bulleted list of unresolved questions, blockers and concerns. Write "None recorded." if there were none.
 
 ## Discussion notes
 Short bullet points grouped under bold topic names, in the order they were discussed. Include the [hh:mm:ss] timestamp where each topic starts."""  # noqa: E501
+
+# Fixed, so ANTHROPIC_BASE_URL is ignored: transcripts only ever go to Anthropic.
+ANTHROPIC_BASE_URL = "https://api.anthropic.com"
 
 _STOP_MESSAGES: dict[str | None, str] = {
     "max_tokens": "Claude's summary got cut off. Try again.",
@@ -109,7 +112,9 @@ def _map_error(e: anthropic.APIError) -> SummaryError:
         )
     if isinstance(e, anthropic.AuthenticationError):
         return SummaryError(
-            "API_KEY_INVALID", "Claude didn't accept your API key. Check it in Settings."
+            "API_KEY_INVALID",
+            "Claude didn't accept your API key. Check ANTHROPIC_API_KEY in your Windows "
+            "environment variables, then restart Tala.",
         )
     if isinstance(e, anthropic.APIConnectionError):
         return SummaryError(
@@ -141,7 +146,7 @@ def generate_summary(
         raise SummaryError("API_KEY_MISSING", API_KEY_MISSING_MESSAGE)
     try:
         # max_retries=0 so the 180 s timeout is the real wait; the user presses Try again.
-        client = anthropic.Anthropic(timeout=TIMEOUT_S, max_retries=0)
+        client = anthropic.Anthropic(base_url=ANTHROPIC_BASE_URL, timeout=TIMEOUT_S, max_retries=0)
         msg = client.messages.create(
             model=model,
             max_tokens=MAX_TOKENS,

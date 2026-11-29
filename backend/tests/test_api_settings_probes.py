@@ -523,12 +523,19 @@ def test_joiners_and_rtl_marks_stay_allowed(client: TestClient) -> None:
         assert client.patch(S, json={"your_name": name}).status_code == 200
 
 
+def _winerr(n: int) -> OSError:
+    e = OSError(13, "locked")
+    e.winerror = n  # type: ignore[attr-defined]
+    return e
+
+
 @pytest.mark.parametrize(
     ("exc", "status", "code"),
     [
         (PermissionError("x"), 409, "FILE_IN_USE"),
         (OSError(28, "No space left on device"), 507, "DISK_FULL"),
-        (OSError(5, "I/O error"), 409, "FILE_IN_USE"),
+        (OSError(5, "I/O error"), 500, "INTERNAL_ERROR"),
+        (_winerr(32), 409, "FILE_IN_USE"),
     ],
 )
 def test_save_oserrors_become_plain_errors(
@@ -558,3 +565,14 @@ def test_half_downloaded_model_is_not_ready(
     assert transcription.model_ready("small") is False
     (tmp_path / "model.bin").write_bytes(b"x")
     assert transcription.model_ready("small") is True
+
+
+def test_disk_full_carries_free_and_required_bytes(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(_c: Any) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(config, "update_settings", boom)
+    d = client.patch(S, json={"your_name": "A"}).json()["error"]["details"]
+    assert isinstance(d["free_bytes"], int) and d["required_bytes"] > 0

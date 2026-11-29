@@ -12,7 +12,7 @@ from fastapi import APIRouter, Request, Response
 
 from tala import storage
 from tala.api import schemas
-from tala.api.errors import ApiError, not_found
+from tala.api.errors import ApiError, ErrorResponse, not_found
 from tala.api.locks import meeting_lock
 from tala.fsutil import retry_on_permission_error
 from tala.meeting_files import (
@@ -84,12 +84,16 @@ def list_meetings(q: str | None = None, status: MeetingStatus | None = None) -> 
     return schemas.MeetingList(items=[schemas.list_item(r) for r in rows])
 
 
-@router.get("/meetings/{meeting_id}", responses={404: {"description": "NOT_FOUND"}})
+@router.get(
+    "/meetings/{meeting_id}", responses={404: {"model": ErrorResponse, "description": "NOT_FOUND"}}
+)
 def get_meeting(meeting_id: str, request: Request) -> schemas.Meeting:
     return build(request, load(meeting_id))
 
 
-@router.patch("/meetings/{meeting_id}", responses={404: {"description": "NOT_FOUND"}})
+@router.patch(
+    "/meetings/{meeting_id}", responses={404: {"model": ErrorResponse, "description": "NOT_FOUND"}}
+)
 def edit_meeting(meeting_id: str, body: schemas.MeetingPatch, request: Request) -> schemas.Meeting:
     """Allowed in every status (live notes while recording). The folder is never renamed."""
     load(meeting_id)
@@ -110,7 +114,10 @@ def edit_meeting(meeting_id: str, body: schemas.MeetingPatch, request: Request) 
 
 @router.get(
     "/meetings/{meeting_id}/transcript",
-    responses={404: {"description": "NOT_FOUND"}, 409: {"description": "INVALID_STATE"}},
+    responses={
+        404: {"model": ErrorResponse, "description": "NOT_FOUND"},
+        409: {"model": ErrorResponse, "description": "INVALID_STATE"},
+    },
 )
 def get_transcript(meeting_id: str) -> schemas.Transcript:
     meeting = load(meeting_id)
@@ -212,8 +219,11 @@ def _delete_with_files(folder: Path, meeting_id: str) -> None:
     "/meetings/{meeting_id}",
     status_code=204,
     responses={
-        404: {"description": "NOT_FOUND"},
-        409: {"description": "MEETING_BUSY, FILE_IN_USE or INVALID_STATE (folder not Tala's)"},
+        404: {"model": ErrorResponse, "description": "NOT_FOUND"},
+        409: {
+            "model": ErrorResponse,
+            "description": "MEETING_BUSY, FILE_IN_USE or INVALID_STATE (folder not Tala's)",
+        },
     },
 )
 def delete_meeting(meeting_id: str, request: Request) -> Response:

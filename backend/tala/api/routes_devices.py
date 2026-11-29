@@ -1,10 +1,10 @@
-from typing import Any, Literal
+from typing import Literal
 
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel
 
 from tala import devices
-from tala.api.errors import ApiError
+from tala.api.errors import ApiError, ErrorResponse
 
 router = APIRouter()
 
@@ -25,16 +25,6 @@ class SoundCheckOut(BaseModel):
     timeout_s: int
 
 
-class ErrorBody(BaseModel):
-    code: Literal["ALREADY_RECORDING", "MICROPHONE_BLOCKED", "NO_AUDIO_DEVICE"]
-    message: str
-    details: dict[str, Any]
-
-
-class ErrorOut(BaseModel):
-    error: ErrorBody
-
-
 def _out(d: devices.Devices) -> DevicesOut:
     return DevicesOut(
         microphone=SourceState(state=d.microphone.state, name=d.microphone.name),
@@ -51,7 +41,7 @@ def get_devices() -> DevicesOut:
     "/soundcheck",
     responses={
         409: {
-            "model": ErrorOut,
+            "model": ErrorResponse,
             "description": "ALREADY_RECORDING, or MICROPHONE_BLOCKED / NO_AUDIO_DEVICE with "
             "details.devices when no device opens.",
         }

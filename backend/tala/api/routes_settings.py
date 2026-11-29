@@ -1,10 +1,13 @@
+import json
+import shutil
+from dataclasses import replace
 from typing import Any
 
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from tala import config, options, status, transcription
-from tala.api.errors import ApiError
+from tala.api.errors import ApiError, ErrorResponse
 from tala.audio_files import is_disk_full
 
 router = APIRouter()
@@ -68,6 +71,19 @@ class Status(BaseModel):
     soundcheck: bool
 
 
+_LOCK_ERRORS = (32, 33)  # ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
+
+
+def _disk_details(changes: dict[str, Any]) -> dict[str, int]:
+    """Free bytes where settings.json lives, and the size of the file being written."""
+    try:
+        free = shutil.disk_usage(config.data_dir()).free
+    except OSError:
+        free = 0
+    s = replace(config.load_settings(), **changes)
+    return {"free_bytes": free, "required_bytes": len(json.dumps(s.to_dict(), indent=2).encode())}
+
+
 def _view(s: config.Settings) -> Settings:
     return Settings(
         your_name=s.your_name,
@@ -84,7 +100,16 @@ def get_settings() -> Settings:
     return _view(config.load_settings())
 
 
-@router.patch("/settings")
+@router.patch(
+    "/settings",
+    responses={
+        409: {"model": ErrorResponse, "description": "FILE_IN_USE"},
+        507: {
+            "model": ErrorResponse,
+            "description": "DISK_FULL (details.free_bytes, details.required_bytes)",
+        },
+    },
+)
 def patch_settings(body: SettingsPatch) -> Settings:
     changes = body.model_dump(exclude_unset=True)
     if "output_folder" in changes:
@@ -99,14 +124,6 @@ def patch_settings(body: SettingsPatch) -> Settings:
             ) from e
     try:
         return _view(config.update_settings(changes))
-    except PermissionError as e:
-        # No settings-specific code in contract v1.0; FILE_IN_USE is the closest.
-        raise ApiError(
-            "FILE_IN_USE",
-            "Another program is using Tala's settings file, so Tala couldn't save your "
-            "changes. Nothing changed. Try again in a moment.",
-            409,
-        ) from e
     except OSError as e:
         if is_disk_full(e):
             raise ApiError(
@@ -114,12 +131,16 @@ def patch_settings(body: SettingsPatch) -> Settings:
                 "Tala couldn't save your settings. Check that this PC has free space, "
                 "then try again.",
                 507,
+                _disk_details(changes),
             ) from e
-        raise ApiError(
-            "FILE_IN_USE",
-            "Tala couldn't save your settings. Nothing changed. Try again in a moment.",
-            409,
-        ) from e
+        if isinstance(e, PermissionError) or getattr(e, "winerror", None) in _LOCK_ERRORS:
+            raise ApiError(
+                "FILE_IN_USE",
+                "Another program is using Tala's settings file, so Tala couldn't save your "
+                "changes. Nothing changed. Try again in a moment.",
+                409,
+            ) from e
+        raise  # anything else is the catch-all's generic INTERNAL_ERROR
 
 
 @router.get("/settings/options")

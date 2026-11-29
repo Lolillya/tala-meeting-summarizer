@@ -4,7 +4,7 @@ The only route that makes Claude run, and only because the user pressed the butt
 from fastapi import APIRouter, Request
 
 from tala import config, storage
-from tala.api.errors import ApiError, not_found
+from tala.api.errors import ApiError, ErrorResponse, not_found
 from tala.api.locks import meeting_lock
 from tala.api.routes_transcribe import JobStarted
 from tala.jobs import Job, JobContext, JobErrorInfo, MeetingBusy
@@ -31,8 +31,11 @@ def _busy() -> ApiError:
     "/meetings/{meeting_id}/summary",
     status_code=202,
     responses={
-        404: {"description": "NOT_FOUND"},
-        409: {"description": "MEETING_BUSY, INVALID_STATE (details.status) or API_KEY_MISSING"},
+        404: {"model": ErrorResponse, "description": "NOT_FOUND"},
+        409: {
+            "model": ErrorResponse,
+            "description": "MEETING_BUSY, INVALID_STATE (details.status) or API_KEY_MISSING",
+        },
     },
 )
 def write_summary(meeting_id: str, request: Request) -> JobStarted:

@@ -95,7 +95,7 @@ class TrackWriter:
             self.disk_full = True
         else:
             self.error = err
-            log.warning("capture write failed for %s", self.path, exc_info=err)
+            log.warning("capture write failed for %s: %s", self.path.name, type(err).__name__)
         self._close_file()
 
     def _over_limit(self, frames: int) -> bool:

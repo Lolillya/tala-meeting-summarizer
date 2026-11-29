@@ -4,7 +4,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, field_validator
 
 from tala import config, models, storage
-from tala.api.errors import ApiError, not_found
+from tala.api.errors import ApiError, ErrorResponse, not_found
 from tala.api.locks import meeting_lock
 from tala.jobs import Job, JobErrorInfo, MeetingBusy
 from tala.pipeline_transcribe import make_transcribe_work, on_transcribe_failed
@@ -46,8 +46,11 @@ def _busy() -> ApiError:
     "/meetings/{meeting_id}/transcribe",
     status_code=202,
     responses={
-        404: {"description": "NOT_FOUND"},
-        409: {"description": "MEETING_BUSY or INVALID_STATE (details.status)"},
+        404: {"model": ErrorResponse, "description": "NOT_FOUND"},
+        409: {
+            "model": ErrorResponse,
+            "description": "MEETING_BUSY or INVALID_STATE (details.status)",
+        },
     },
 )
 def transcribe_again(

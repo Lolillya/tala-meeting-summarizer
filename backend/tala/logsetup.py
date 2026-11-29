@@ -63,6 +63,8 @@ def log_file() -> Path:
 
 def log_config() -> dict[str, Any]:
     """A `logging.config.dictConfig` dict, passed to uvicorn as `log_config`. Creates the folder."""
+    import anthropic  # noqa: F401, PLC0415  # its import reads ANTHROPIC_LOG: pin the levels after
+
     path = log_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     return {
@@ -90,5 +92,9 @@ def log_config() -> dict[str, Any]:
             "uvicorn": {"level": "INFO"},
             "uvicorn.error": {"level": "INFO"},
             "uvicorn.access": {"level": "WARNING"},
+            # At DEBUG these log the request body, which is the transcript.
+            "anthropic": {"level": "WARNING"},
+            "httpx": {"level": "WARNING"},
+            "httpx2": {"level": "WARNING"},
         },
     }

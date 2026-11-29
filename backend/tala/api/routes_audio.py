@@ -10,8 +10,9 @@ from pathlib import Path
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse
 
-from tala.api.errors import ApiError, not_found
+from tala.api.errors import ApiError, ErrorResponse, not_found
 from tala.api.routes_meetings import load, recording_now
+from tala.meeting_files import is_tala_folder
 
 router = APIRouter()
 TRACK_FILES = {"me": "mic.wav", "others": "computer.wav"}
@@ -24,8 +25,8 @@ TRACK_FILES = {"me": "mic.wav", "others": "computer.wav"}
     responses={
         200: {"content": {"audio/wav": {}}, "description": "The whole file"},
         206: {"content": {"audio/wav": {}}, "description": "The bytes asked for in Range"},
-        404: {"description": "NOT_FOUND"},
-        409: {"description": "MEETING_BUSY while recording or stopping"},
+        404: {"model": ErrorResponse, "description": "NOT_FOUND"},
+        409: {"model": ErrorResponse, "description": "MEETING_BUSY while recording or stopping"},
     },
 )
 def get_audio(meeting_id: str, track: str, request: Request) -> FileResponse:
@@ -39,9 +40,9 @@ def get_audio(meeting_id: str, track: str, request: Request) -> FileResponse:
         raise ApiError(
             "MEETING_BUSY", "The audio isn't ready until Tala has saved the recording.", 409
         )
-    path = (
-        Path(meeting.folder_path) / name
-    )  # a fixed name: the stored path is never joined to input
-    if not path.is_file():
+    folder = Path(meeting.folder_path)
+    # The path comes from the database: serve only from a folder Tala made.
+    path = folder / name  # a fixed name: the stored path is never joined to input
+    if not is_tala_folder(folder) or not path.is_file():
         raise not_found("that audio")
     return FileResponse(path, media_type="audio/wav", headers={"Cache-Control": "no-store"})

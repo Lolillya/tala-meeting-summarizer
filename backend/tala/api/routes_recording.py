@@ -6,7 +6,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, field_validator
 
-from tala.api.errors import ApiError
+from tala.api.errors import ApiError, ErrorResponse
 from tala.recording import Recorder, RecordingError
 
 router = APIRouter()
@@ -62,16 +62,6 @@ class StoppedOut(BaseModel):
     duration_s: int
 
 
-class RecordingErrorBody(BaseModel):
-    code: str
-    message: str
-    details: dict[str, Any]
-
-
-class RecordingErrorOut(BaseModel):
-    error: RecordingErrorBody
-
-
 def _recorder(request: Request) -> Recorder:
     recorder: Recorder = request.app.state.recorder
     return recorder
@@ -85,15 +75,15 @@ def _api_error(e: RecordingError) -> ApiError:
     "/recordings",
     status_code=201,
     responses={
-        400: {"model": RecordingErrorOut, "description": "CONSENT_REQUIRED"},
+        400: {"model": ErrorResponse, "description": "CONSENT_REQUIRED"},
         409: {
-            "model": RecordingErrorOut,
+            "model": ErrorResponse,
             "description": "ALREADY_RECORDING; MICROPHONE_BLOCKED or NO_AUDIO_DEVICE "
             "(details.devices says which source failed); OUTPUT_FOLDER_UNAVAILABLE "
             "(details.path).",
         },
         507: {
-            "model": RecordingErrorOut,
+            "model": ErrorResponse,
             "description": "DISK_FULL (details.free_bytes, details.required_bytes).",
         },
     },
@@ -136,7 +126,7 @@ def current_recording(request: Request) -> CurrentOut | None:
 @router.post(
     "/recordings/current/stop",
     status_code=202,
-    responses={409: {"model": RecordingErrorOut, "description": "NOT_RECORDING"}},
+    responses={409: {"model": ErrorResponse, "description": "NOT_RECORDING"}},
 )
 def stop_recording(request: Request) -> StoppedOut:
     """Returns at once. The meeting is `stopping`, then `transcribing` (events say when)."""

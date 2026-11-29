@@ -24,7 +24,7 @@ SETTINGS_FILE = "settings.json"
 MIN_TOKEN_LENGTH = 32  # contract: 32 random bytes
 # One lock for read-modify-write, so two PATCHes can't lose each other's changes.
 _lock = threading.RLock()
-_ORIGIN = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s/,?#@]+")
+_ORIGIN = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s/,?#@*]+")
 
 
 class ConfigError(RuntimeError):
@@ -199,7 +199,7 @@ def validate_output_folder(path: Path) -> None:
         with tempfile.TemporaryFile(dir=path):
             pass
     except OSError as e:
-        log.warning("output folder %s is not writable: %s", path, e)
+        log.warning("output folder %s is not writable: %s", path.name, type(e).__name__)
         raise OutputFolderError(path, "Tala can't save to this folder. Pick another one.") from e
 
 
@@ -210,7 +210,7 @@ def output_root(settings: Settings) -> Path:
         try:
             root.mkdir(parents=True, exist_ok=True)
         except OSError as e:
-            log.warning("can't create %s: %s", root, e)
+            log.warning("can't create %s: %s", root.name, type(e).__name__)
             raise OutputFolderError(root, "Tala can't create its Meeting Notes folder.") from e
     validate_output_folder(root)
     return root

@@ -3,7 +3,8 @@
 Always binds 127.0.0.1 (there is no --host). Reads TALA_SESSION_TOKEN and TALA_ALLOWED_ORIGIN.
 Prints one machine-readable line on stdout, `TALA_PORT=<n>`, before it serves. Quits on
 POST /shutdown, or when stdin closes (Electron died): Electron must give the child a piped
-stdin. Development without Electron: `uvicorn tala.api.app:create_app --factory --host 127.0.0.1`.
+stdin. Development without Electron (--no-access-log: the access log would write `?token=`):
+`uvicorn tala.api.app:create_app --factory --host 127.0.0.1 --no-access-log`.
 """
 
 import argparse

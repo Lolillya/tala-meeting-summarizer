@@ -815,7 +815,7 @@ def test_new_pyaudio_failing_leaves_no_session(
         raise OSError("PortAudio init failed")
 
     monkeypatch.setattr("pyaudiowpatch.PyAudio", boom)
-    with pytest.raises(OSError):
+    with pytest.raises(devices.NoAudioDevice):
         start(Pub())
     assert not devices.soundcheck_active()
     assert devices.probe_devices() == devices.Devices(

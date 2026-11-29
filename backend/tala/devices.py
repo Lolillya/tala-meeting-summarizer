@@ -480,7 +480,11 @@ def start_soundcheck(
         if _current is not None:
             _current.extend()
             return _current
-        pa = new_pyaudio()
+        try:
+            pa = new_pyaudio()
+        except Exception:
+            log.warning("PyAudio could not start", exc_info=True)
+            raise NoAudioDevice(Devices(Source("not_found"), Source("not_found"))) from None
         opened: Opened | None = None
         try:
             me, others = Meter(), Meter()

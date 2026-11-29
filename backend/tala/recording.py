@@ -638,7 +638,7 @@ def _free_bytes(path: Path) -> int:
 def _folder_error(root: Path, e: OSError) -> RecordingError:
     if is_disk_full(e):
         return _disk_full(_free_bytes(root))
-    log.warning("can't create the meeting folder in %s: %s", root, type(e).__name__)
+    log.warning("can't create the meeting folder in %s: %s", root.name, type(e).__name__)
     return RecordingError(
         "OUTPUT_FOLDER_UNAVAILABLE",
         "Tala can't save to this folder. Pick another one.",
