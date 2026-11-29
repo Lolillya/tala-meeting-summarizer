@@ -36,7 +36,7 @@ Other programs on the PC, or a web page open in a browser, could try to call `12
 
 - **The API key never appears in a response, event, log or file.** It's read from the `ANTHROPIC_API_KEY` environment variable, and the API only reports `api_key_set: true/false`.
 - **Audio is never sent anywhere.** Audio files are served only to the local frontend.
-- **Only transcript text goes to Claude**, together with the meeting's title, date, attendees and notes, and only after the user presses Generate summary or Regenerate summary (`POST /meetings/{id}/summary`). No other route calls Claude.
+- **Only transcript text goes to Claude**, together with the meeting's title, date, attendees and notes, and only after the user presses Generate summary or Regenerate summary (`POST /meetings/{id}/summary`). No other route calls Claude. Tala always sends it to `https://api.anthropic.com` and ignores `ANTHROPIC_BASE_URL` (user decision, 2026-11-29).
 - **Consent is required.** `POST /recordings` fails unless `consent_confirmed` is `true`.
 - **The sound check writes nothing.** It publishes levels only and stops on its own (§4 Sound check).
 
@@ -44,7 +44,7 @@ Other programs on the PC, or a web page open in a browser, could try to call `12
 
 ## 2. Errors
 
-Every failed request uses the same shape, with a matching HTTP status. This includes FastAPI's own validation errors and unexpected exceptions.
+Every failed request uses the same shape, with a matching HTTP status. This includes FastAPI's own validation errors and unexpected exceptions. In `docs/openapi.json` this shape is the `ErrorResponse` schema. Three refusals come from the server layer, before Tala's code, and answer with plain text instead: a wrong `Host` header (TrustedHost, 400), a CORS preflight from another origin (400), and a bad `Range` header on the audio route (400 or 416). The app never triggers them when used as intended.
 
 ```json
 {
@@ -72,7 +72,7 @@ Every failed request uses the same shape, with a matching HTTP status. This incl
 | `NOT_RECORDING`             | 409  | Stop was called with no recording running                                                                                              |
 | `MICROPHONE_BLOCKED`        | 409  | Windows privacy settings block microphone access. The recording can't start. (Record · Microphone blocked)                            |
 | `NO_AUDIO_DEVICE`           | 409  | Neither a microphone nor computer audio is available. The recording can't start.                                                      |
-| `DISK_FULL`                 | 507  | Less than 2 GB free on the output folder's drive. `details.free_bytes`, `details.required_bytes`.                                      |
+| `DISK_FULL`                 | 507  | Less than 2 GB free on the output folder's drive, or the settings file couldn't be saved (`PATCH /settings`). `details.free_bytes`, `details.required_bytes`.                                      |
 | `OUTPUT_FOLDER_UNAVAILABLE` | 409  | The output folder is missing or can't be written to (for example a removed USB drive). `details.path`.                                 |
 | `MEETING_BUSY`              | 409  | The meeting is recording, stopping, transcribing or writing its summary, or has a queued job. Wait for it to finish.                  |
 | `INVALID_STATE`             | 409  | The meeting isn't in a state that allows this (for example a summary before the transcript exists). `details.status`.                  |
@@ -96,7 +96,7 @@ Jobs run in the background, so these never come back as an HTTP status. They app
 | `DISK_FULL`                 | `summary`                      | `summary_failed`             | `{ "free_bytes" }`                     | The disk filled while saving `summary.md`. The previous summary, if any, is kept. |
 | `RECORDING_INTERRUPTED`     | (start-up recovery)            | `transcription_failed`       | `{ "recorded_s" }`                     | Tala or Windows closed during a recording. The audio up to that point is kept (repaired at start-up, converted by Transcribe now). `recorded_s: 0` means no audio was saved. |
 | `TRANSCRIPTION_INTERRUPTED` | `transcribe`, start-up recovery | `transcription_failed`       | `{ "track", "percent" }`               | Tala closed while transcribing                                                               |
-| `MODEL_DOWNLOAD_FAILED`     | `model_download`, `transcribe` | unchanged / `transcription_failed` | `{ "whisper_model" }`            | The Whisper model couldn't be downloaded. Partial files are removed.                         |
+| `MODEL_DOWNLOAD_FAILED`     | `model_download`, `transcribe` | unchanged / `transcription_failed` | `{ "whisper_model" }`, plus `free_bytes` and `required_bytes` when the disk is full | The Whisper model couldn't be downloaded. Partial files are removed.                         |
 | `NO_INTERNET`               | `model_download`, `transcribe`, `summary` | unchanged / `transcription_failed` / `summary_failed` | `{}` | No connection to the model download or to Claude                          |
 | `CLAUDE_TIMEOUT`            | `summary`                      | `summary_failed`             | `{ "timeout_s": 180 }`                 | Claude didn't answer within the timeout (180 s)                                              |
 | `API_KEY_INVALID`           | `summary`                      | `summary_failed`             | `{}`                                   | Claude rejected the API key                                                                  |
@@ -129,7 +129,7 @@ Warnings aren't errors: the request succeeds, and they appear in a `warnings` li
 | `transcribing`         | A `transcribe` job is queued or running                                                     | `transcript_ready`, `transcription_failed` |
 | `transcription_failed` | Transcription stopped. The audio is kept. `error` says why and where.                       | `transcribing` (Try again)             |
 | `transcript_ready`     | The transcript is saved. **Tala waits for the user** to press Generate summary.             | `writing_summary`                      |
-| `writing_summary`      | A `summary` job is queued or running                                                        | `done`, `summary_failed`               |
+| `writing_summary`      | A `summary` job is running. While it waits in the queue, the meeting keeps its status and `GET /jobs` shows the job as `queued` | `done`, `summary_failed`               |
 | `summary_failed`       | Claude didn't write the summary. The transcript, and any previous summary, are kept.        | `writing_summary` (Try again)          |
 | `done`                 | The summary is saved                                                                        | `writing_summary` (Regenerate)         |
 
@@ -533,4 +533,4 @@ Every state in `design-system/claude.md` and `docs/designs/`, and what drives it
 | ----------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0.1 (draft) | 2026-11-28 | First draft, for architect review                                                                                                                                                                                                                                                                       |
 | 1.0         | 2026-11-28 | Applied the 10 changes in `docs/api-contract-review.md` and the user's answers: transcribe and summary split (summary only on request), "minutes" renamed to "summary" everywhere, per-track progress and talk time, `me`/`others` speakers, device states and sound check, imports and paging cut, full error codes, Settings trimmed (no summary language), export md/docx/txt + Save to folder (PDF by Electron). Added `POST /shutdown`, no folder rename on edit, `actions_missing_owner_or_due`, sound-check timeout, "made with" fields, screen-state map. |
-| 1.1         | 2026-11-29 | Clarifications from Phase 3 build reviews, no endpoint removed: `BAD_REQUEST` and `METHOD_NOT_ALLOWED` codes; `INTERNAL_ERROR` `details.request_id`; schema dumped offline (`docs/openapi.json`); queued jobs have null `stage`/`tracks`; ping after 15 s quiet and the `: connected` comment; stop reason `"error"`; POST /recordings limits and `details.devices`; POST /soundcheck 409s; blocked mic = registry Deny or errno -9999; Try again allowed for stale rows and clears `error`; `TrackInfo.words` is raw; summary `DISK_FULL`; POST /summary check order; timeout text "within 3 min"; delete keeps files Tala didn't create (user decision).; base URL: backend picks the port and prints `TALA_PORT=<n>`, exit codes 2 and 3; `HEAD` on the audio route |
+| 1.1         | 2026-11-29 | Clarifications from Phase 3 build reviews, no endpoint removed: `BAD_REQUEST` and `METHOD_NOT_ALLOWED` codes; `INTERNAL_ERROR` `details.request_id`; schema dumped offline (`docs/openapi.json`); queued jobs have null `stage`/`tracks`; ping after 15 s quiet and the `: connected` comment; stop reason `"error"`; POST /recordings limits and `details.devices`; POST /soundcheck 409s; blocked mic = registry Deny or errno -9999; Try again allowed for stale rows and clears `error`; `TrackInfo.words` is raw; summary `DISK_FULL`; POST /summary check order; timeout text "within 3 min"; delete keeps files Tala didn't create (user decision).; base URL: backend picks the port and prints `TALA_PORT=<n>`, exit codes 2 and 3; `HEAD` on the audio route; R1: `ErrorResponse` schema and the three plain-text server refusals, `writing_summary` starts when the job runs, disk-full details on `MODEL_DOWNLOAD_FAILED`, Claude base URL fixed |
