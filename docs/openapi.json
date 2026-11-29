@@ -662,6 +662,113 @@
         }
       }
     },
+    "/api/v1/meetings/{meeting_id}/export": {
+      "get": {
+        "summary": "Export Meeting",
+        "description": "md and docx need a summary. txt is the summary then the transcript, or the transcript\nalone when there is no summary yet.",
+        "operationId": "export_meeting_api_v1_meetings__meeting_id__export_get",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Meeting Id"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "md",
+                "docx",
+                "txt"
+              ],
+              "type": "string",
+              "title": "Format"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file, as an attachment",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "description": "INVALID_STATE (no summary, or no transcript for txt)"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meetings/{meeting_id}/export/save": {
+      "post": {
+        "summary": "Save Export",
+        "description": "Write summary.docx and summary.txt next to summary.md, replacing older copies.",
+        "operationId": "save_export_api_v1_meetings__meeting_id__export_save_post",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Meeting Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedExport"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "description": "MEETING_BUSY, INVALID_STATE (no summary) or FILE_IN_USE"
+          },
+          "507": {
+            "description": "DISK_FULL"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/meetings/{meeting_id}/audio/{track}": {
       "get": {
         "summary": "Get Audio",
@@ -1632,6 +1739,45 @@
           "error"
         ],
         "title": "RecordingErrorOut"
+      },
+      "SavedExport": {
+        "properties": {
+          "folder_path": {
+            "type": "string",
+            "title": "Folder Path"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/SavedFile"
+            },
+            "type": "array",
+            "title": "Files"
+          }
+        },
+        "type": "object",
+        "required": [
+          "folder_path",
+          "files"
+        ],
+        "title": "SavedExport"
+      },
+      "SavedFile": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "size_bytes"
+        ],
+        "title": "SavedFile"
       },
       "Settings": {
         "properties": {
