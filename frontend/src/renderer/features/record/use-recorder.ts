@@ -26,7 +26,8 @@ const SOUNDCHECK_REPEAT_MS = 30_000
 const NOTES_DEBOUNCE_MS = 1000
 
 /** All of the Record screen's state and its calls to the API. Only the interface is used, never a client. */
-export function useRecorder(api: TalaApi) {
+/** `active` is false while another screen is open: the sound check stops, and the recording state stays. */
+export function useRecorder(api: TalaApi, active = true) {
   const [devices, setDevices] = useState<Devices | null>(null)
   const [offline, setOffline] = useState(false)
   const [form, setForm] = useState<RecordForm>(EMPTY_FORM)
@@ -184,7 +185,7 @@ export function useRecorder(api: TalaApi) {
   }, [api, finish, saveNotes])
 
   // The sound check runs while the Record screen is idle and stops when it isn't.
-  const checking = phase === 'idle' && devices !== null && !offline
+  const checking = active && phase === 'idle' && devices !== null && !offline
   useEffect(() => {
     if (!checking) return
     const keepAlive = (): void => void api.startSoundcheck().catch(() => undefined)

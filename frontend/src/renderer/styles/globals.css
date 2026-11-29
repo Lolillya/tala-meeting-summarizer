@@ -77,6 +77,9 @@
 
   /* Layout, from the screen designs. Not in tokens.json yet: requested from ui-designer. */
   --breakpoint-wide: 1100px;
+  /* Meetings table: the People column drops out where the title would get too narrow. */
+  --breakpoint-roomy: 1280px;
+  --breakpoint-snug: 1000px;
   --spacing-sidebar: 232px;
   --spacing-rail: 56px;
   --spacing-aside: 392px;

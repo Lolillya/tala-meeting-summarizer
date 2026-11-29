@@ -23,3 +23,30 @@ export function formatClock(iso: string): string {
 export function formatGb(bytes: number): string {
   return (bytes / 1024 ** 3).toFixed(1)
 }
+
+/** A length in prose: "22 min", "1 h 12 min", "2 h". Under a minute it is "< 1 min". */
+export function formatDuration(totalSeconds: number): string {
+  const minutes = Math.round(totalSeconds / 60)
+  if (minutes < 1) return '< 1 min'
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  if (h === 0) return `${minutes} min`
+  return m === 0 ? `${h} h` : `${h} h ${m} min`
+}
+
+/** "Today, 15:30" for today, otherwise "Thu 26 Nov, 16:00" (with the year when it isn't this year). */
+export function formatMeetingDate(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso)
+  const time = formatClock(iso)
+  if (d.toDateString() === now.toDateString()) return `Today, ${time}`
+  const day = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
+  return `${day.replace(',', '')}, ${time}`
+}
+
+/** The Monday (local, 00:00) of the week that contains `now`. */
+export function startOfWeek(now: Date = new Date()): Date {
+  const d = new Date(now)
+  d.setHours(0, 0, 0, 0)
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7))
+  return d
+}

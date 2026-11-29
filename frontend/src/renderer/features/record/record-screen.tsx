@@ -23,6 +23,8 @@ interface RecordScreenProps {
   api: TalaApi
   /** Opens Tala's own Settings. There is no Settings screen yet, so the app passes nothing. */
   onOpenSettings?: () => void
+  /** False while another screen is open. The screen stays mounted so a recording keeps its state. */
+  active?: boolean
 }
 
 function openWindowsSettings(page: 'ms-settings:privacy-microphone' | 'ms-settings:sound'): void {
@@ -361,8 +363,8 @@ function RecordingView({ r }: { r: Recorder }) {
   )
 }
 
-export function RecordScreen({ api, onOpenSettings = () => undefined }: RecordScreenProps) {
-  const r = useRecorder(api)
+export function RecordScreen({ api, onOpenSettings = () => undefined, active = true }: RecordScreenProps) {
+  const r = useRecorder(api, active)
   // Nothing until the backend says whether a recording is already running, so Ready never flashes.
   if (r.phase === 'loading') return <div className="h-full" aria-busy="true" />
   return r.phase === 'recording' || r.phase === 'stopping' ? <RecordingView r={r} /> : <ReadyView r={r} onOpenSettings={onOpenSettings} />

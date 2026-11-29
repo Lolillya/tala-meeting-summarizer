@@ -4,15 +4,18 @@ import { cn } from '@/lib/utils'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { TalaMark } from '@/components/tala-mark'
 
+export type View = 'record' | 'meetings'
+
 interface NavItemProps {
   icon: LucideIcon
   label: string
   active?: boolean
+  onClick?: () => void
 }
 
 // Below 1100 px the label hides and the tooltip carries the name (the 56 px icon rail).
-// Only New recording has a screen so far; the other items don't lead anywhere yet.
-function NavItem({ icon: Icon, label, active }: NavItemProps) {
+// New recording and Meetings have screens; Settings doesn't lead anywhere yet.
+function NavItem({ icon: Icon, label, active, onClick }: NavItemProps) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -20,6 +23,7 @@ function NavItem({ icon: Icon, label, active }: NavItemProps) {
           type="button"
           aria-label={label}
           aria-current={active ? 'page' : undefined}
+          onClick={onClick}
           className={cn(
             'flex h-8 w-full items-center justify-center gap-3 rounded-md text-body text-fg-secondary hover:bg-accent wide:justify-start wide:px-3',
             active && 'bg-pressed text-foreground hover:bg-pressed'
@@ -36,7 +40,7 @@ function NavItem({ icon: Icon, label, active }: NavItemProps) {
   )
 }
 
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({ view, onNavigate, children }: { view: View; onNavigate: (view: View) => void; children: ReactNode }) {
   return (
     <TooltipProvider delayDuration={300}>
       <div className="flex h-full bg-background text-foreground">
@@ -46,8 +50,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className="hidden text-h3 wide:inline">Tala</span>
           </div>
           <div className="flex flex-col gap-1">
-            <NavItem icon={Mic} label="New recording" active />
-            <NavItem icon={List} label="Meetings" />
+            <NavItem icon={Mic} label="New recording" active={view === 'record'} onClick={() => onNavigate('record')} />
+            <NavItem icon={List} label="Meetings" active={view === 'meetings'} onClick={() => onNavigate('meetings')} />
           </div>
           <div className="mt-auto flex flex-col gap-2">
             <NavItem icon={Settings} label="Settings" />
