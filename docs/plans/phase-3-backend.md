@@ -3,6 +3,15 @@
 > **Goal:** a local FastAPI service on `127.0.0.1` that records, transcribes, writes summaries on request and keeps the meeting history, exactly as `docs/api-contract.md` v1.0 says.
 > **Author:** `architect`, 2026-11-28. **Inputs:** `.claude/CLAUDE.md`, `docs/api-contract.md` (DRAFT v0.1), `docs/api-contract-review.md` (accepted direction), `prototype/meeting_recorder.py`, `docs/designs/`.
 
+## Where we stopped (2026-11-29)
+
+- **Done (build → QA → review → fixes, each committed):** B1–B17.
+- **B18:** built and QA'd (commit `5abce6b`); code review not done yet.
+- **Resume with:** 1) B18 code review (focus list in the lead's notes: bind/port hijack, log privacy at INFO, SafeFormatter, stdin EOF when Electron dies, shutdown budget 20 s + 5 s vs Electron's 30 s, slow subprocess tests behind a `slow` marker), then fix and commit B18. 2) Q1 (QA: contract route test, rule tests, random-order runs, `docs/testing.md` manual checklist). 3) R1 (privacy + `tala-contract-check`). 4) D1 (README backend section, CHANGELOG). 5) Phase summary for the user's review.
+- **Checks:** from `backend\`: `.venv\Scripts\python.exe -m pytest` (~5.5 min with the subprocess probes), `.venv\Scriptsuff.exe check .`, `.venv\Scriptsuff.exe format --check .`, `.venv\Scripts\pyright.exe --pythonpath .venv\Scripts\python.exe`.
+- **Git:** commit only `backend/` and the docs the backend work touches; `frontend/`, `e2e/` and `docs/testing.md` have another session's uncommitted work. No `Co-Authored-By` trailer (CLAUDE.md). Local `main` and `origin/main` have diverged (another session pushed); reconcile before pushing. Branch `backup/pre-reword` holds the pre-reword history and can be deleted once confirmed.
+- **Manual checks still owed on real hardware:** listed in the QA and review notes per task; Q1 collects them into `docs/testing.md`.
+
 ## Definition of done for Phase 3
 
 1. Every endpoint and event in `docs/api-contract.md` **v1.0** exists in `backend/`. `tala-contract-check` reports "Contract OK" for the backend side.
@@ -217,6 +226,7 @@
 - **Risks addressed:** WAV crash recovery, no automatic summary.
 
 ### B18. Packaging readiness (just enough for Phase 5)
+- **Status:** built 2026-11-29 and QA done (1827 tests, 1 strict xfail: Ctrl+Break skips the shutdown order, dev only). **Code review was stopped before it reported** — resume there.
 - **Depends on:** B7, B11.
 - **Files:** `backend/tala/__main__.py`, `backend/tests/test_main.py`.
 - **Does:** `python -m tala --port <n>` runs uvicorn on `127.0.0.1` only, with the access log off. From B7 review: B18 also owns logging: a rotating handler at `data_dir()/logs/tala.log` (as `docs/architecture.md` promises) and a uvicorn `log_config` that uses it, so Tala's request lines and the 500 lines are kept; no handler ever logs a traceback for SDK errors. Reads the token and origin from the environment and refuses to start without a token. `POST /shutdown` stops a running recording safely, then exits. Phase 6 (from B5 review): the PyInstaller bundle must include `faster_whisper/assets/silero_vad_v6.onnx` and onnxruntime (`vad_filter=True` needs them), and the CUDA DLLs question (cuBLAS) is decided there; until then the CUDA warm-up falls back to CPU. When stdin closes (Electron died), it shuts down the same way. From B9 review: uvicorn waits for open connections (Electron's `/events` stream) before lifespan shutdown, so `/shutdown` and the stdin watcher must run, in order: stop the sound check and recording (files closed, transcribe job queued), close the event hub (ends SSE streams), `runner.shutdown(wait=True, timeout≈5)`, then `server.should_exit = True`; use B9's shutdown helper. A `submit` `RuntimeError` during stop means "leave the meeting for start-up recovery". Phase 5: Electron picks the port, sets the variables, spawns the process, polls `/health`, and calls `/shutdown` on quit. From B17 review: Electron must hold `app.requestSingleInstanceLock()` so a second backend can't run start-up recovery over a live one (recovery also skips when the database is busy or a recording is claimed). Phase 5 must load the renderer from a custom protocol (for example `app://tala`), not `file://`: a `file://` page sends `Origin: null`, which the backend refuses by design.
