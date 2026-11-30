@@ -94,7 +94,8 @@ function matches(seedRow: Seed, q: string): boolean {
   return words.every((word, i) => (i === words.length - 1 ? tokens.some((t) => t.startsWith(word)) : tokens.includes(word)))
 }
 
-export type FakeMeetingsApi = MeetingsApi & { dispose: () => void }
+/** `remove` is how a delete made on another screen reaches the list. */
+export type FakeMeetingsApi = MeetingsApi & { dispose: () => void; remove: (id: string) => void }
 
 /** An in-memory MeetingsApi. `now` only fixes the seed dates, so tests are steady. */
 export function createFakeMeetingsApi(scenario: MeetingsScenario, now: Date = new Date()): FakeMeetingsApi {
@@ -137,6 +138,10 @@ export function createFakeMeetingsApi(scenario: MeetingsScenario, now: Date = ne
       }, SUMMARY_MS)
       timers.add(timer)
       return { job_id: `job_${'0'.repeat(31)}2` }
+    },
+
+    remove(id: string) {
+      rows.delete(id)
     },
 
     subscribeMeetings(listener) {
