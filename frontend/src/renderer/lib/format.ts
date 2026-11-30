@@ -72,3 +72,45 @@ export function formatSavedTo(folderPath: string): string {
   const documents = parent.findIndex((p) => p.toLowerCase() === 'documents')
   return (documents >= 0 ? parent.slice(documents) : parent.slice(-2)).join('\\')
 }
+
+/** A file size: "80.6 MB", "41 KB", "512 B". */
+export function formatSize(bytes: number): string {
+  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`
+  return `${bytes} B`
+}
+
+/** "Today 15:30–15:52" or "Tue 24 Nov 2026, 10:00–10:42": the meeting screen's heading line. Only the start when the end is unknown. */
+export function formatMeetingHeading(startIso: string, endIso: string | null, now: Date = new Date()): string {
+  const start = new Date(startIso)
+  const clock = formatClock(startIso)
+  const day =
+    start.toDateString() === now.toDateString()
+      ? `Today ${clock}`
+      : `${start.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).replace(',', '')}, ${clock}`
+  return endIso ? `${day}–${formatClock(endIso)}` : day
+}
+
+/** "Thu 16:41", or "Today 16:41": when something happened, without the date. */
+export function formatWeekdayTime(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso)
+  const day = d.toDateString() === now.toDateString() ? 'Today' : d.toLocaleDateString('en-GB', { weekday: 'short' })
+  return `${day} ${formatClock(iso)}`
+}
+
+/** A meeting folder from "Documents" on ("Documents\Meeting Notes\2026-11-24 1000 Weekly product sync"). */
+export function formatFolder(folderPath: string): string {
+  const parts = folderPath.split('\\').filter(Boolean)
+  const documents = parts.findIndex((p) => p.toLowerCase() === 'documents')
+  return (documents >= 0 ? parts.slice(documents) : parts.slice(-3)).join('\\')
+}
+
+/** "44%": a share of talk time, as a whole number. */
+export function formatPercent(part: number, total: number): string {
+  return total > 0 ? `${Math.round((part / total) * 100)}%` : '0%'
+}
+
+/** "1 person", "6 people". */
+export function formatPeople(count: number): string {
+  return `${count} ${count === 1 ? 'person' : 'people'}`
+}

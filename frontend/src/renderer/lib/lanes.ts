@@ -45,3 +45,18 @@ export function laneTicks(spanS: number): number[] {
   const step = TICK_STEPS_S.find((s) => spanS / s <= 6) ?? 7200
   return Array.from({ length: Math.ceil(spanS / step) }, (_, i) => i * step)
 }
+
+/** Two lines of the same speaker closer than this are drawn as one block on the finished meeting's timeline. */
+const TRANSCRIPT_JOIN_GAP_S = 20
+
+/** The lanes of a finished meeting, drawn from its transcript (the contract has no other timing data). */
+export function lanesFromTranscript(segments: readonly { speaker: Track; start_s: number; end_s: number }[]): Lanes {
+  const lanes: Lanes = { me: [], others: [] }
+  for (const s of [...segments].sort((a, b) => a.start_s - b.start_s)) {
+    const track = lanes[s.speaker]
+    const last = track.at(-1)
+    if (last && s.start_s - last.end_s <= TRANSCRIPT_JOIN_GAP_S) last.end_s = Math.max(last.end_s, s.end_s)
+    else track.push({ start_s: s.start_s, end_s: s.end_s })
+  }
+  return lanes
+}
