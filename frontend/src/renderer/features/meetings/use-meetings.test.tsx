@@ -60,3 +60,32 @@ describe('Write summary while the job has not started', () => {
     expect(await screen.findByRole('button', { name: 'Write summary: Vendor call' })).toBeInTheDocument()
   })
 })
+
+describe('A meeting.updated that moves a requested row on', () => {
+  it('shows the new status at once, so Write summary cannot come back before the refetch answers (a press on a Done meeting would be a second Claude call)', async () => {
+    const { api, emit } = stub('transcript_ready')
+    const user = userEvent.setup()
+    render(<MeetingsScreen api={api} onNewRecording={() => undefined} />)
+    await user.click(await screen.findByRole('button', { name: 'Write summary: Vendor call' }))
+    await waitFor(() => expect(api.listMeetings.mock.calls.length).toBeGreaterThan(1))
+    // From here on the list answers slowly, so only the event can say what changed.
+    api.listMeetings.mockImplementation(() => new Promise(() => undefined))
+    act(() => emit('done'))
+    expect(await screen.findByText('Done')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Write summary: Vendor call' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Writing summary')).not.toBeInTheDocument()
+    expect(api.requestSummary).toHaveBeenCalledTimes(1)
+  })
+
+  it('does the same when the summary fails, so Retry is there and is the only way to ask again', async () => {
+    const { api, emit } = stub('transcript_ready')
+    const user = userEvent.setup()
+    render(<MeetingsScreen api={api} onNewRecording={() => undefined} />)
+    await user.click(await screen.findByRole('button', { name: 'Write summary: Vendor call' }))
+    await waitFor(() => expect(api.listMeetings.mock.calls.length).toBeGreaterThan(1))
+    api.listMeetings.mockImplementation(() => new Promise(() => undefined))
+    act(() => emit('summary_failed'))
+    expect(await screen.findByRole('button', { name: 'Retry: Vendor call' })).toBeEnabled()
+    expect(api.requestSummary).toHaveBeenCalledTimes(1)
+  })
+})

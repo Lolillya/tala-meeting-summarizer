@@ -49,13 +49,17 @@ export function useMeetings(api: MeetingsApi, initialQuery = '') {
   useEffect(
     () =>
       api.subscribeMeetings((event) => {
-        if (event.data.status !== 'writing_summary') {
+        const { meeting_id: id, status } = event.data
+        if (status !== 'writing_summary') {
           setRequested((r) => {
-            if (!r.has(event.data.meeting_id)) return r
+            if (!r.has(id)) return r
             const next = new Map(r)
-            next.delete(event.data.meeting_id)
+            next.delete(id)
             return next
           })
+          // The row shows what the event says until the refetch lands, so Write summary can't come back for a moment
+          // (on a Done meeting a press there would be a second Claude call).
+          setFetched((rows) => (rows?.some((m) => m.id === id && m.status !== status) ? rows.map((m) => (m.id === id ? { ...m, status } : m)) : rows))
         }
         setReloads((n) => n + 1)
       }),
