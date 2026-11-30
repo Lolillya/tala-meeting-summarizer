@@ -21,7 +21,7 @@ type Recorder = ReturnType<typeof useRecorder>
 
 interface RecordScreenProps {
   api: TalaApi
-  /** Opens Tala's own Settings. There is no Settings screen yet, so the app passes nothing. */
+  /** Opens Tala's own Settings (the output folder, for a full disk). */
   onOpenSettings?: () => void
   /** False while another screen is open. The screen stays mounted so a recording keeps its state. */
   active?: boolean

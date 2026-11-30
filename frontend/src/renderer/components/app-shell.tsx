@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { TalaMark } from '@/components/tala-mark'
 
-export type View = 'record' | 'meetings'
+export type View = 'record' | 'meetings' | 'settings'
 
 interface NavItemProps {
   icon: LucideIcon
@@ -14,7 +14,6 @@ interface NavItemProps {
 }
 
 // Below 1100 px the label hides and the tooltip carries the name (the 56 px icon rail).
-// New recording and Meetings have screens; Settings doesn't lead anywhere yet.
 function NavItem({ icon: Icon, label, active, onClick }: NavItemProps) {
   return (
     <Tooltip>
@@ -54,7 +53,7 @@ export function AppShell({ view, onNavigate, children }: { view: View; onNavigat
             <NavItem icon={List} label="Meetings" active={view === 'meetings'} onClick={() => onNavigate('meetings')} />
           </div>
           <div className="mt-auto flex flex-col gap-2">
-            <NavItem icon={Settings} label="Settings" />
+            <NavItem icon={Settings} label="Settings" active={view === 'settings'} onClick={() => onNavigate('settings')} />
             <p className="hidden items-center gap-2 px-3 text-caption text-fg-muted wide:flex">
               <HardDrive className="size-4 shrink-0" aria-hidden="true" />
               Audio stays on this PC

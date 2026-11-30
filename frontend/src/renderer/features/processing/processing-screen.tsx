@@ -35,7 +35,7 @@ interface ProcessingScreenProps {
   diskFull?: boolean
   onBack: () => void
   onNewRecording: () => void
-  /** Opens Tala's own Settings. There is no Settings screen yet, so the app passes nothing and Open settings is left out. */
+  /** Opens Tala's own Settings. Without it, Open settings is left out rather than shown as a button that does nothing. */
   onOpenSettings?: () => void
   /** The transcript or summary is ready: open the Meeting screen. */
   onOpenMeeting: (meetingId: string) => void

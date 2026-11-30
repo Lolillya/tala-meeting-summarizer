@@ -5,10 +5,15 @@ import {
   createFakeMeetingApi,
   createFakeMeetingsApi,
   createFakeProcessingApi,
+  createFakeSettingsApi,
+  FIRST_RUN_SCENARIOS,
+  FIRST_RUN_STEP,
   INITIAL_QUERY,
+  isFirstRunScenario,
   isMeetingScenario,
   isMeetingsScenario,
   isProcessingScenario,
+  isSettingsScenario,
   MEETING_SCENARIOS,
   MEETINGS_SCENARIOS,
   parseScenario,
@@ -17,9 +22,11 @@ import {
   SCENARIO_OVERLAY,
   SCENARIO_TAB,
   SCENARIOS,
+  SETTINGS_SCENARIOS,
   type FakeMeetingApi,
   type FakeMeetingsApi,
   type FakeProcessingApi,
+  type FakeSettingsApi,
   type FakeTalaApi,
   type MeetingDirectory,
   type MeetingSource,
@@ -28,23 +35,28 @@ import {
 import { AppShell, type View } from '@/components/app-shell'
 import { DevPanel } from '@/components/dev-panel'
 import { MeetingScreen } from '@/features/meeting/meeting-screen'
+import { FirstRun } from '@/features/first-run/first-run-screen'
 import { MeetingsScreen } from '@/features/meetings/meetings-screen'
 import { ProcessingScreen } from '@/features/processing/processing-screen'
 import type { StoppedHandler } from '@/features/record/use-recorder'
 import { RecordScreen } from '@/features/record/record-screen'
+import { SettingsScreen } from '@/features/settings/settings-screen'
+import { isFirstRunDone, markFirstRunDone, shouldShowFirstRun } from '@/lib/first-run'
 import { routeForRow, type Route } from '@/lib/routes'
 import { applyTheme, isThemePreference, readStoredTheme, type ThemePreference } from '@/lib/theme'
 
-const ALL_SCENARIOS = [...SCENARIOS, ...MEETINGS_SCENARIOS, ...PROCESSING_SCENARIOS, ...MEETING_SCENARIOS]
+const ALL_SCENARIOS = [...SCENARIOS, ...MEETINGS_SCENARIOS, ...PROCESSING_SCENARIOS, ...MEETING_SCENARIOS, ...SETTINGS_SCENARIOS, ...FIRST_RUN_SCENARIOS]
 
 interface Fakes {
   record: FakeTalaApi
   meetings: FakeMeetingsApi
   processing: FakeProcessingApi
   meeting: FakeMeetingApi
+  settings: FakeSettingsApi
 }
 
-const isScenarioOfOtherScreen = (scenario: string): boolean => isMeetingsScenario(scenario) || isProcessingScenario(scenario) || isMeetingScenario(scenario)
+const isScenarioOfOtherScreen = (scenario: string): boolean =>
+  isMeetingsScenario(scenario) || isProcessingScenario(scenario) || isMeetingScenario(scenario) || isSettingsScenario(scenario) || isFirstRunScenario(scenario)
 
 // Phase 5 swaps the fakes for the HTTP client behind the same interfaces.
 function createFakes(scenario: string): Fakes {
@@ -105,7 +117,8 @@ function createFakes(scenario: string): Fakes {
     }
   }
   const meeting = createFakeMeetingApi(isMeetingScenario(scenario) ? scenario : 'auto', directory)
-  return { record, meetings, processing, meeting }
+  const settings = createFakeSettingsApi(isSettingsScenario(scenario) || isFirstRunScenario(scenario) ? scenario : 'settings')
+  return { record, meetings, processing, meeting, settings }
 }
 
 function useFakeApis(scenario: string): Fakes | null {
@@ -119,6 +132,7 @@ function useFakeApis(scenario: string): Fakes | null {
       next.meetings.dispose()
       next.processing.dispose()
       next.meeting.dispose()
+      next.settings.dispose()
       setApis(null)
     }
   }, [scenario])
@@ -126,12 +140,13 @@ function useFakeApis(scenario: string): Fakes | null {
 }
 
 function initialScenario(raw: string | null): string {
-  return isMeetingsScenario(raw) || isProcessingScenario(raw) || isMeetingScenario(raw) ? raw : parseScenario(raw)
+  return isMeetingsScenario(raw) || isProcessingScenario(raw) || isMeetingScenario(raw) || isSettingsScenario(raw) || isFirstRunScenario(raw) ? raw : parseScenario(raw)
 }
 
 function routeFor(scenario: string): Route {
   if (isProcessingScenario(scenario)) return { name: 'processing', id: SCENARIO_MEETING_ID, diskFull: scenario === 'processing-transcribing-disk-full' }
   if (isMeetingScenario(scenario)) return { name: 'meeting', id: SCENARIO_MEETING_ID, tab: SCENARIO_TAB[scenario], overlay: SCENARIO_OVERLAY[scenario] }
+  if (isSettingsScenario(scenario)) return { name: 'settings' }
   return { name: isMeetingsScenario(scenario) ? 'meetings' : 'record' }
 }
 
@@ -143,6 +158,8 @@ export function App() {
     const fromUrl = params.get('theme')
     return isThemePreference(fromUrl) ? fromUrl : readStoredTheme()
   })
+  // First run replaces the app on a first launch, and never shows again once it is finished.
+  const [firstRun, setFirstRun] = useState(() => shouldShowFirstRun(params.get('scenario'), isFirstRunDone()))
   const apis = useFakeApis(scenario)
 
   useEffect(() => applyTheme(theme), [theme])
@@ -153,10 +170,17 @@ export function App() {
   const changeScenario = (next: string): void => {
     setScenario(next)
     setRoute(routeFor(next))
+    setFirstRun(isFirstRunScenario(next))
   }
 
   const toMeetings = useCallback(() => setRoute({ name: 'meetings' }), [])
   const toRecord = useCallback(() => setRoute({ name: 'record' }), [])
+  const toSettings = useCallback(() => setRoute({ name: 'settings' }), [])
+  const finishFirstRun = useCallback(() => {
+    markFirstRunDone()
+    setFirstRun(false)
+    setRoute({ name: 'record' })
+  }, [])
   const openMeeting = useCallback((id: string) => setRoute({ name: 'meeting', id }), [])
   const diskFullIds = useRef(new Set<string>())
   // Tala is working on the meeting (a summary after Generate summary, say): that's the Processing screen.
@@ -168,7 +192,17 @@ export function App() {
     if (navigate) setRoute({ name: 'processing', id, diskFull: diskFullIds.current.has(id) })
   }, [])
 
-  const shellView: View = route.name === 'record' ? 'record' : 'meetings'
+  const shellView: View = route.name === 'record' ? 'record' : route.name === 'settings' ? 'settings' : 'meetings'
+  const devPanel = import.meta.env.DEV ? <DevPanel scenario={scenario} scenarios={ALL_SCENARIOS} theme={theme} onScenario={changeScenario} onTheme={setTheme} /> : null
+
+  if (firstRun) {
+    return (
+      <>
+        {apis ? <FirstRun key={scenario} api={apis.settings} initialStep={isFirstRunScenario(scenario) ? FIRST_RUN_STEP[scenario] : 'welcome'} onFinish={finishFirstRun} /> : null}
+        {devPanel}
+      </>
+    )
+  }
 
   return (
     <AppShell view={shellView} onNavigate={(view) => setRoute({ name: view })}>
@@ -176,7 +210,7 @@ export function App() {
         <>
           {/* Record stays mounted, hidden, so a running recording keeps its state while another screen is open. */}
           <div className="h-full" hidden={route.name !== 'record'}>
-            <RecordScreen key={scenario} api={apis.record} active={route.name === 'record'} onStopped={openProcessing} />
+            <RecordScreen key={scenario} api={apis.record} active={route.name === 'record'} onOpenSettings={toSettings} onStopped={openProcessing} />
           </div>
           {route.name === 'meetings' ? (
             <MeetingsScreen
@@ -198,6 +232,7 @@ export function App() {
               diskFull={route.diskFull}
               onBack={toMeetings}
               onNewRecording={toRecord}
+              onOpenSettings={toSettings}
               onOpenMeeting={openMeeting}
               onDeleted={toMeetings}
             />
@@ -212,11 +247,13 @@ export function App() {
               onBack={toMeetings}
               onDeleted={toMeetings}
               onOpenProcessing={openProcessingFor}
+              onOpenSettings={toSettings}
             />
           ) : null}
+          {route.name === 'settings' ? <SettingsScreen key={scenario} api={apis.settings} theme={theme} onThemeChange={setTheme} /> : null}
         </>
       ) : null}
-      {import.meta.env.DEV ? <DevPanel scenario={scenario} scenarios={ALL_SCENARIOS} theme={theme} onScenario={changeScenario} onTheme={setTheme} /> : null}
+      {devPanel}
     </AppShell>
   )
 }
