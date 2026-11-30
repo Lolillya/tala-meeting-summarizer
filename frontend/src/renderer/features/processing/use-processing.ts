@@ -16,6 +16,7 @@ export function useProcessing(api: ProcessingApi, meetingId: string) {
   const loadNo = useRef(0)
   // The backend announces meeting.deleted before it answers the delete, so that event does not mean "gone" yet.
   const deleting = useRef(false)
+  const sawDeleted = useRef(false)
 
   // Reads the meeting, and its running job so a screen opened mid-way shows the real percentage at once.
   useEffect(() => {
@@ -58,7 +59,9 @@ export function useProcessing(api: ProcessingApi, meetingId: string) {
             if (event.data.meeting_id === meetingId) setReloads((n) => n + 1)
             break
           case 'meeting.deleted':
-            if (event.data.meeting_id === meetingId && !deleting.current) setLoad('missing')
+            if (event.data.meeting_id !== meetingId) break
+            if (deleting.current) sawDeleted.current = true
+            else setLoad('missing')
             break
         }
       }),
@@ -91,11 +94,15 @@ export function useProcessing(api: ProcessingApi, meetingId: string) {
   /** Resolves to an error message, or `null` when the meeting is gone. The caller has already asked the user. */
   const remove = useCallback(async (): Promise<string | null> => {
     deleting.current = true
+    sawDeleted.current = false
     try {
       await api.deleteMeeting(meetingId)
       return null
     } catch (error) {
       deleting.current = false
+      // The meeting.deleted event came first, so the delete did happen even though its answer didn't: don't keep showing a meeting that is gone.
+      if (sawDeleted.current) setLoad('missing')
+      sawDeleted.current = false
       return error instanceof ApiError ? error.message : OFFLINE_MESSAGE
     }
   }, [api, meetingId])

@@ -330,6 +330,34 @@ describe('Delete meeting, with the backend announcing meeting.deleted first', ()
     expect(screen.queryByText("Tala can't find this meeting")).not.toBeInTheDocument()
   })
 
+  it('if the delete then fails (the 204 was lost), it shows the meeting is gone, not a meeting that no longer exists', async () => {
+    const failed: ProcessingMeeting = { ...base, status: 'transcription_failed', active_job_id: null, error: { code: 'SILENT_RECORDING', message: 'Silent.', at: '2026-11-28T15:55:00Z', details: {} } }
+    const { api, emit } = stubApi(failed, null)
+    api.deleteMeeting.mockImplementation(async () => {
+      emit({ type: 'meeting.deleted', data: { meeting_id: 'mtg_1' } })
+      throw new TypeError('Failed to fetch')
+    })
+    const onDeleted = vi.fn()
+    const user = userEvent.setup()
+    render(<ProcessingScreen api={api} meetingId="mtg_1" onBack={vi.fn()} onNewRecording={vi.fn()} onOpenMeeting={vi.fn()} onDeleted={onDeleted} />)
+    await user.click(await screen.findByRole('button', { name: 'Delete meeting' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete meeting' }))
+    expect(await screen.findByText("Tala can't find this meeting")).toBeInTheDocument()
+    expect(onDeleted).not.toHaveBeenCalled()
+  })
+
+  it('a delete that fails with no meeting.deleted event keeps the meeting and says why', async () => {
+    const failed: ProcessingMeeting = { ...base, status: 'transcription_failed', active_job_id: null, error: { code: 'SILENT_RECORDING', message: 'Silent.', at: '2026-11-28T15:55:00Z', details: {} } }
+    const { api } = stubApi(failed, null)
+    api.deleteMeeting.mockRejectedValue(new TypeError('Failed to fetch'))
+    const user = userEvent.setup()
+    render(<ProcessingScreen api={api} meetingId="mtg_1" onBack={vi.fn()} onNewRecording={vi.fn()} onOpenMeeting={vi.fn()} onDeleted={vi.fn()} />)
+    await user.click(await screen.findByRole('button', { name: 'Delete meeting' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete meeting' }))
+    expect(await screen.findByText("Tala isn't answering. Try again in a moment.")).toBeInTheDocument()
+    expect(screen.queryByText("Tala can't find this meeting")).not.toBeInTheDocument()
+  })
+
   it('still shows the meeting is gone when it is deleted somewhere else', async () => {
     const { api, emit } = stubApi(base, running)
     render(<ProcessingScreen api={api} meetingId="mtg_1" onBack={vi.fn()} onNewRecording={vi.fn()} onOpenMeeting={vi.fn()} onDeleted={vi.fn()} />)
