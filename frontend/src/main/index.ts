@@ -19,7 +19,7 @@ function isAppUrl(url: string): boolean {
   try {
     const parsed = new URL(url)
     if (!app.isPackaged && devUrl && parsed.origin === new URL(devUrl).origin) return true
-    return parsed.protocol === 'file:' && samePath(parsed.pathname, indexPath)
+    return parsed.protocol === 'file:' && parsed.host === '' && samePath(parsed.pathname, indexPath)
   } catch {
     return false
   }

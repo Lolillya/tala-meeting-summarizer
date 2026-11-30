@@ -322,7 +322,7 @@ function RecordingView({ r }: { r: Recorder }) {
               ) : (
                 <RecordButton state={stopping ? 'stopping' : 'recording'} onClick={() => void r.stop()} />
               )}
-              {r.audioSaved ? <p className="mt-3 text-label">Audio saved</p> : stopping ? <p className="mt-1 max-w-48 text-caption text-fg-muted">Saving the last seconds of audio</p> : null}
+              {!r.audioSaved && stopping ? <p className="mt-1 max-w-48 text-caption text-fg-muted">Saving the last seconds of audio</p> : null}
             </div>
 
             <div>

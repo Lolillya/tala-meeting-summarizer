@@ -119,7 +119,7 @@ export function MeetingsScreen({ api, onNewRecording, initialQuery }: MeetingsSc
             <col className="w-24" />
             <col className={`w-20 ${PEOPLE_HIDDEN}`} />
             <col className="w-44" />
-            <col className="w-32" />
+            <col className="w-40" />
           </colgroup>
           <thead>
             <tr className="h-10 border-b text-left text-body-sm text-fg-muted">
