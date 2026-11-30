@@ -65,6 +65,8 @@
   --text-h3--font-weight: var(--type-h3-weight);
   --text-body: var(--type-body-size);
   --text-body--line-height: var(--type-body-line-height);
+  --text-body-lg: var(--type-body-lg-size);
+  --text-body-lg--line-height: var(--type-body-lg-line-height);
   --text-body-sm: var(--type-body-sm-size);
   --text-body-sm--line-height: var(--type-body-sm-line-height);
   --text-caption: var(--type-caption-size);
