@@ -20,12 +20,13 @@ export function statusLabel(status: MeetingStatus): string {
   return PILLS[status].label
 }
 
-export function StatusPill({ status }: { status: MeetingStatus }) {
+/** `progress` adds the running percentage to the word, as in "Transcribing 60%". */
+export function StatusPill({ status, progress }: { status: MeetingStatus; progress?: number | null }) {
   const { label, variant, icon: Icon, spin } = PILLS[status]
   return (
     <Badge variant={variant}>
       <Icon className={spin ? 'animate-spin' : undefined} aria-hidden="true" />
-      {label}
+      {progress === null || progress === undefined ? label : `${label} ${progress}%`}
     </Badge>
   )
 }

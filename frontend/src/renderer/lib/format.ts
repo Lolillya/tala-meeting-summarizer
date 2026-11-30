@@ -50,3 +50,25 @@ export function startOfWeek(now: Date = new Date()): Date {
   d.setDate(d.getDate() - ((d.getDay() + 6) % 7))
   return d
 }
+
+/** "1,812 words" (and "1 word"). */
+export function formatWords(count: number): string {
+  return `${count.toLocaleString('en-US')} ${count === 1 ? 'word' : 'words'}`
+}
+
+/** "Today 15:30–15:52" or "Thu 26 Nov 15:30–15:52": when a meeting ran. Only the start when the end is unknown. */
+export function formatMeetingRange(startIso: string, endIso: string | null, now: Date = new Date()): string {
+  const start = formatMeetingDate(startIso, now).replace(',', '')
+  return endIso ? `${start}–${formatClock(endIso)}` : start
+}
+
+/**
+ * Where a meeting's files are, shortened for the side panel: the folder that holds the meeting folder, from
+ * "Documents" on when the path has one ("Documents\Meeting Notes").
+ */
+export function formatSavedTo(folderPath: string): string {
+  const parts = folderPath.split('\\').filter(Boolean)
+  const parent = parts.slice(0, -1)
+  const documents = parent.findIndex((p) => p.toLowerCase() === 'documents')
+  return (documents >= 0 ? parent.slice(documents) : parent.slice(-2)).join('\\')
+}
