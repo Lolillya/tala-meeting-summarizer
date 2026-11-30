@@ -94,7 +94,7 @@ The dark theme uses `[data-theme="dark"]`. Tailwind v4 needs `@custom-variant da
 
 - 17 light-mode frames at 1280×800: Record (ready, recording, no computer audio), Processing (transcribing, writing minutes), Meetings (list, empty), Meeting (transcript ready, minutes, transcript, audio, minutes failed), Settings (normal, needs API key), First run (welcome, about you, check setup).
 - **Added in review 2 (column x 7280 and x 8640):**
-  - Meeting screens: Export menu, More menu (Edit details, Regenerate summary, Delete meeting), the Edit details dialog and the Delete dialog.
+  - Meeting screens: Export menu, More menu (Open folder, Edit details, Delete meeting; Regenerate summary moved next to "Written by…" in review 6), the Edit details dialog and the Delete dialog.
   - Record · Microphone blocked, and Processing · Transcription failed.
   - Two frames at the minimum window size (960 × 600): Record · Recording and Meeting · Minutes.
   - Every meeting screen has Export and More in its title row, and Minutes has Regenerate summary.
