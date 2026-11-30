@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   createFakeApi,
   createFakeMeetingsApi,
@@ -21,6 +21,7 @@ import { DevPanel } from '@/components/dev-panel'
 import { MeetingPlaceholder } from '@/features/meeting/meeting-placeholder'
 import { MeetingsScreen } from '@/features/meetings/meetings-screen'
 import { ProcessingScreen } from '@/features/processing/processing-screen'
+import type { StoppedHandler } from '@/features/record/use-recorder'
 import { RecordScreen } from '@/features/record/record-screen'
 import { routeForRow, type Route } from '@/lib/routes'
 import { applyTheme, isThemePreference, readStoredTheme, type ThemePreference } from '@/lib/theme'
@@ -119,7 +120,12 @@ export function App() {
   const toRecord = useCallback(() => setRoute({ name: 'record' }), [])
   const openMeeting = useCallback((id: string) => setRoute({ name: 'meeting', id }), [])
   // After Stop, once the audio is saved, Tala moves on to transcribing it.
-  const openProcessing = useCallback((id: string, reason: 'user' | 'disk_full' | 'shutdown') => setRoute({ name: 'processing', id, diskFull: reason === 'disk_full' }), [])
+  // Meetings whose recording stopped because the disk was full, so the alert shows whenever Processing opens for them.
+  const diskFullIds = useRef(new Set<string>())
+  const openProcessing = useCallback<StoppedHandler>((id, reason, { navigate }) => {
+    if (reason === 'disk_full') diskFullIds.current.add(id)
+    if (navigate) setRoute({ name: 'processing', id, diskFull: diskFullIds.current.has(id) })
+  }, [])
 
   const shellView: View = route.name === 'record' ? 'record' : 'meetings'
 
@@ -137,7 +143,7 @@ export function App() {
               api={apis.meetings}
               onNewRecording={toRecord}
               onOpenMeeting={(item) => {
-                const next = routeForRow(item)
+                const next = routeForRow(item, diskFullIds.current)
                 if (next) setRoute(next)
               }}
               initialQuery={isMeetingsScenario(scenario) ? INITIAL_QUERY[scenario as MeetingsScenario] : undefined}

@@ -132,5 +132,5 @@ export type TalaEvent =
   | { type: 'recording.stopping'; data: { meeting_id: string; reason: 'user' | 'disk_full' | 'shutdown' | 'error' } }
   | {
       type: 'recording.stopped'
-      data: { meeting_id: string; duration_s: number; reason: 'user' | 'disk_full' | 'shutdown'; job_id: string | null }
+      data: { meeting_id: string; duration_s: number; reason: 'user' | 'disk_full' | 'shutdown' | 'error'; job_id: string | null }
     }

@@ -23,7 +23,7 @@ describe('after Stop', () => {
     await user.click(screen.getByRole('button', { name: 'Stop recording' }))
     expect(onStopped).not.toHaveBeenCalled()
     act(() => api.emit(stopped('user')))
-    await waitFor(() => expect(onStopped).toHaveBeenCalledWith(MEETING.id, 'user'))
+    await waitFor(() => expect(onStopped).toHaveBeenCalledWith(MEETING.id, 'user', { navigate: true }))
     expect(onStopped).toHaveBeenCalledTimes(1)
   })
 
@@ -31,7 +31,7 @@ describe('after Stop', () => {
     const api = stubApi()
     const { onStopped } = await recording(api)
     act(() => api.emit(stopped('disk_full')))
-    await waitFor(() => expect(onStopped).toHaveBeenCalledWith(MEETING.id, 'disk_full'))
+    await waitFor(() => expect(onStopped).toHaveBeenCalledWith(MEETING.id, 'disk_full', { navigate: true }))
   })
 
   it('waits for the notes to be saved first, so no text is lost', async () => {
@@ -46,13 +46,13 @@ describe('after Stop', () => {
     await waitFor(() => expect(onStopped).toHaveBeenCalledTimes(1))
   })
 
-  it("doesn't pull the user away from another screen", async () => {
+  it('still reports the stop from another screen, so a disk-full stop is not forgotten, but asks the app not to navigate', async () => {
     const api = stubApi()
     const { view, onStopped } = await recording(api)
     view.rerender(<RecordScreen api={api} onStopped={onStopped} active={false} />)
     act(() => api.emit(stopped('user')))
-    await waitFor(() => expect(screen.getByRole('checkbox', { name: /told everyone in the meeting/ })).toBeInTheDocument())
-    expect(onStopped).not.toHaveBeenCalled()
+    act(() => api.emit(stopped('disk_full')))
+    await waitFor(() => expect(onStopped).toHaveBeenCalledWith(MEETING.id, 'disk_full', { navigate: false }))
   })
 
   it('says "Audio saved" once on the screen', async () => {

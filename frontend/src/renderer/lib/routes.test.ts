@@ -20,4 +20,9 @@ describe('routeForRow', () => {
       expect(routeForRow(row(s))).toEqual({ name: 'meeting', id: 'mtg_1' })
     }
   })
+
+  it('remembers a disk-full stop, so the alert shows when the row is opened later', () => {
+    expect(routeForRow(row('transcribing'), new Set(['mtg_1']))).toEqual({ name: 'processing', id: 'mtg_1', diskFull: true })
+    expect(routeForRow(row('transcribing'), new Set(['mtg_other']))).toEqual({ name: 'processing', id: 'mtg_1', diskFull: false })
+  })
 })
