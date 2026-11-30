@@ -1,4 +1,4 @@
-import type { Job, MeetingStatus, ProcessingMeeting, Track, TrackInfo } from '@api'
+import type { Job, JobErrorCode, MeetingStatus, ProcessingMeeting, Track, TrackInfo } from '@api'
 import { formatClock, formatDuration, formatSavedTo, formatWords } from '@/lib/format'
 
 /** How a step looks: the icon and colour come from this, always together with the words. */
@@ -125,7 +125,8 @@ interface Failure {
 /** A failed transcription: the steps, the explanation under the step it belongs to, and what the user can do. */
 function failedModel(meeting: ProcessingMeeting): Pick<ProcessingModel, 'steps' | 'footer'> {
   const err = meeting.error
-  const code = err?.code ?? 'TRANSCRIPTION_ERROR'
+  // A code the contract adds later still compiles and lands on the default branch.
+  const code: JobErrorCode | (string & Record<never, never>) = err?.code ?? 'TRANSCRIPTION_ERROR'
   const details = err?.details ?? {}
   const failure: Failure = { track: trackDetail(details), percent: numberDetail(details, 'percent') }
   const interrupted = code === 'TRANSCRIPTION_INTERRUPTED'

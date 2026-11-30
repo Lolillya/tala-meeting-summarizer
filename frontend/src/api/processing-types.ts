@@ -34,6 +34,10 @@ export type JobErrorCode =
   | 'TRANSCRIPTION_INTERRUPTED'
   | 'MODEL_DOWNLOAD_FAILED'
   | 'NO_INTERNET'
+  | 'CLAUDE_TIMEOUT'
+  | 'API_KEY_INVALID'
+  | 'CLAUDE_API_ERROR'
+  | 'SUMMARY_INTERRUPTED'
   | 'INTERNAL_ERROR'
 
 /** Section 3 `MeetingError`: a job error plus when it happened. */
