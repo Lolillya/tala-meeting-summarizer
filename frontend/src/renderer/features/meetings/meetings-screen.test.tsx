@@ -189,3 +189,16 @@ describe('keyboard', () => {
     expect(open).toHaveFocus()
   })
 })
+
+describe('Opening a row', () => {
+  it('tells the app which meeting was opened, and does nothing else', async () => {
+    const onOpenMeeting = vi.fn()
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW })
+    api = createFakeMeetingsApi('meetings', NOW)
+    render(<MeetingsScreen api={api} onNewRecording={vi.fn()} onOpenMeeting={onOpenMeeting} />)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Budget check-in' }))
+    expect(onOpenMeeting).toHaveBeenCalledWith(expect.objectContaining({ title: 'Budget check-in', status: 'writing_summary' }))
+    expect(onOpenMeeting).toHaveBeenCalledTimes(1)
+  })
+})

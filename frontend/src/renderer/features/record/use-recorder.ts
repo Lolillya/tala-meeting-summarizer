@@ -20,6 +20,9 @@ export interface RecordForm {
   consent: boolean
 }
 
+/** Where the recording went when it ended: the meeting to follow, and whether the disk filled up. */
+export type StoppedHandler = (meetingId: string, reason: 'user' | 'disk_full' | 'shutdown') => void
+
 const EMPTY_FORM: RecordForm = { title: '', attendees: '', notes: '', consent: false }
 const NO_LEVELS: Levels = { me: null, others: null }
 const SOUNDCHECK_REPEAT_MS = 30_000
@@ -27,7 +30,8 @@ const NOTES_DEBOUNCE_MS = 1000
 
 /** All of the Record screen's state and its calls to the API. Only the interface is used, never a client. */
 /** `active` is false while another screen is open: the sound check stops, and the recording state stays. */
-export function useRecorder(api: TalaApi, active = true) {
+/** `onStopped` is called once the audio is saved and the screen has gone back to Ready, but only while this screen is the one open. */
+export function useRecorder(api: TalaApi, active = true, onStopped?: StoppedHandler) {
   const [devices, setDevices] = useState<Devices | null>(null)
   const [offline, setOffline] = useState(false)
   const [form, setForm] = useState<RecordForm>(EMPTY_FORM)
@@ -51,8 +55,17 @@ export function useRecorder(api: TalaApi, active = true) {
   const savedNotes = useRef('')
   const notesRef = useRef('')
   const stopInFlight = useRef(false)
+  const stoppedReason = useRef<'user' | 'disk_full' | 'shutdown'>('user')
+  const stoppedHandler = useRef(onStopped)
+  const activeRef = useRef(active)
   // Meetings whose recording.stopped has arrived, so a late start response can't bring them back.
   const stoppedMeetings = useRef(new Set<string>())
+
+  // The latest props, for callbacks that must not change when they do.
+  useEffect(() => {
+    stoppedHandler.current = onStopped
+    activeRef.current = active
+  })
 
   const refreshDevices = useCallback(async () => {
     try {
@@ -132,6 +145,7 @@ export function useRecorder(api: TalaApi, active = true) {
   // Goes back to Ready, but only once the last notes are saved, so no text is lost.
   const finish = useCallback(async (): Promise<void> => {
     if (!(await saveNotes())) return
+    const finishedId = sessionRef.current?.meetingId
     sessionRef.current = null
     notesRef.current = ''
     setSession(null)
@@ -144,6 +158,7 @@ export function useRecorder(api: TalaApi, active = true) {
     setAudioSaved(false)
     setSaved(true)
     void refreshDevices()
+    if (finishedId && activeRef.current) stoppedHandler.current?.(finishedId, stoppedReason.current)
   }, [refreshDevices, saveNotes])
 
   // Live events.
@@ -174,6 +189,7 @@ export function useRecorder(api: TalaApi, active = true) {
         }
         case 'recording.stopped':
           stoppedMeetings.current.add(event.data.meeting_id)
+          stoppedReason.current = event.data.reason
           setAudioSaved(true)
           void finish()
           break

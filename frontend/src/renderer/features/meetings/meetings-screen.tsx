@@ -12,6 +12,8 @@ interface MeetingsScreenProps {
   api: MeetingsApi
   /** Opens the Record screen. */
   onNewRecording: () => void
+  /** A row was opened. The app decides which screen that is (Processing while Tala works or after a failure, otherwise the meeting). */
+  onOpenMeeting?: (meeting: MeetingListItem) => void
   /** What the search box starts with (the dev scenarios use it). */
   initialQuery?: string
 }
@@ -53,7 +55,7 @@ function EmptyState({ searching, query, onClear, onNewRecording }: { searching: 
   )
 }
 
-export function MeetingsScreen({ api, onNewRecording, initialQuery }: MeetingsScreenProps) {
+export function MeetingsScreen({ api, onNewRecording, onOpenMeeting, initialQuery }: MeetingsScreenProps) {
   const m = useMeetings(api, initialQuery)
   const searching = m.query.trim() !== ''
   const now = useMemo(() => new Date(), [])
@@ -150,13 +152,12 @@ export function MeetingsScreen({ api, onNewRecording, initialQuery }: MeetingsSc
                 return (
                   <tr key={item.id} className="relative h-13 border-b border-line-subtle last:border-b-0 hover:bg-accent has-[[data-row-open]:focus-visible]:outline-2 has-[[data-row-open]:focus-visible]:-outline-offset-2 has-[[data-row-open]:focus-visible]:outline-(--color-border-focus)">
                     <td className="pr-4 pl-5">
-                      {/* Opening a meeting leads to the Meeting screen, which is not built yet, so this does nothing for now. */}
                       <button
                         type="button"
                         data-row-open
                         title={item.title}
                         className="block w-full truncate text-left font-medium outline-none after:absolute after:inset-0"
-                        onClick={() => undefined}
+                        onClick={() => onOpenMeeting?.(item)}
                       >
                         {item.title}
                       </button>

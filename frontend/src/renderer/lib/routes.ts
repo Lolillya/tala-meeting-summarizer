@@ -1,0 +1,20 @@
+import type { MeetingListItem } from '@api'
+import type { View } from '@/components/app-shell'
+
+/** Where the app is. Processing and the Meeting screen belong to Meetings in the sidebar. */
+export type Route = { name: View } | { name: 'processing'; id: string; diskFull: boolean } | { name: 'meeting'; id: string }
+
+/** A list row opens Processing while Tala works or after a failure, and the meeting otherwise. A row still recording or saving audio has no screen: `null`. */
+export function routeForRow(item: MeetingListItem): Route | null {
+  switch (item.status) {
+    case 'transcribing':
+    case 'writing_summary':
+    case 'transcription_failed':
+      return { name: 'processing', id: item.id, diskFull: false }
+    case 'recording':
+    case 'stopping':
+      return null
+    default:
+      return { name: 'meeting', id: item.id }
+  }
+}

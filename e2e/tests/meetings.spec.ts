@@ -280,10 +280,11 @@ test.describe('navigation', () => {
     await expect(t.page.getByRole('checkbox', { name: /I've told everyone/ })).toBeChecked()
   })
 
-  test('row titles are buttons that do nothing yet', async () => {
+  test('a row title is a button that opens the meeting (Processing while Tala is writing the summary)', async () => {
     t = await launch('meetings')
     await t.page.getByRole('button', { name: 'Budget check-in' }).click()
-    await expect(t.page.getByRole('heading', { level: 1, name: 'Meetings' })).toBeVisible()
+    await expect(t.page.getByRole('status').filter({ hasText: 'Writing summary' })).toBeVisible()
+    await expect(t.page.getByRole('navigation').getByRole('button', { name: 'Meetings' })).toHaveAttribute('aria-current', 'page')
   })
 
   test('the sound check stops while Meetings is open (Record is hidden)', async () => {

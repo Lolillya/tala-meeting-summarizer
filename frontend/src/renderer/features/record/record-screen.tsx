@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils'
 import { InlineAlert } from './inline-alert'
 import { LevelMeter, type MeterStatus } from './level-meter'
 import { RecordButton, type RecordButtonState } from './record-button'
-import { useRecorder } from './use-recorder'
+import { useRecorder, type StoppedHandler } from './use-recorder'
 import { WhoTalking } from './who-talking'
 
 const GB = 1024 ** 3
@@ -25,6 +25,8 @@ interface RecordScreenProps {
   onOpenSettings?: () => void
   /** False while another screen is open. The screen stays mounted so a recording keeps its state. */
   active?: boolean
+  /** The audio is saved and Tala is moving on to transcribing it. The app opens the Processing screen. */
+  onStopped?: StoppedHandler
 }
 
 function openWindowsSettings(page: 'ms-settings:privacy-microphone' | 'ms-settings:sound'): void {
@@ -363,8 +365,8 @@ function RecordingView({ r }: { r: Recorder }) {
   )
 }
 
-export function RecordScreen({ api, onOpenSettings = () => undefined, active = true }: RecordScreenProps) {
-  const r = useRecorder(api, active)
+export function RecordScreen({ api, onOpenSettings = () => undefined, active = true, onStopped }: RecordScreenProps) {
+  const r = useRecorder(api, active, onStopped)
   // Nothing until the backend says whether a recording is already running, so Ready never flashes.
   if (r.phase === 'loading') return <div className="h-full" aria-busy="true" />
   return r.phase === 'recording' || r.phase === 'stopping' ? <RecordingView r={r} /> : <ReadyView r={r} onOpenSettings={onOpenSettings} />

@@ -149,7 +149,9 @@ test.describe('Record fixes in the real window', () => {
     t = await launch('recording')
     await t.page.getByRole('button', { name: /Stop recording/ }).dblclick()
     await expect(t.page.getByText('Saving audio').first()).toBeVisible()
-    await expect(t.page.getByText('Your audio is saved. Tala is transcribing it now.')).toBeVisible({ timeout: 8000 })
+    // Once the audio is saved, Tala moves on to the Processing screen for this meeting.
+    await expect(t.page.getByRole('status').filter({ hasText: /Transcribing/ })).toBeVisible({ timeout: 8000 })
+    await t.page.getByRole('navigation').getByRole('button', { name: 'New recording' }).click()
     await expect(t.page.getByRole('checkbox', { name: /I've told everyone/ })).not.toBeChecked()
   })
 
@@ -157,7 +159,7 @@ test.describe('Record fixes in the real window', () => {
     t = await launch('recording')
     await t.page.getByLabel('Notes').fill('Last second decision')
     await t.page.getByRole('button', { name: /Stop recording/ }).click()
-    await expect(t.page.getByText('Your audio is saved. Tala is transcribing it now.')).toBeVisible({ timeout: 8000 })
+    await expect(t.page.getByRole('status').filter({ hasText: /Transcribing/ })).toBeVisible({ timeout: 8000 })
     await expect(t.page.getByText("Tala couldn't save your notes")).toHaveCount(0)
   })
 

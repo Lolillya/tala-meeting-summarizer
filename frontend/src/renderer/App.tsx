@@ -1,38 +1,85 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   createFakeApi,
   createFakeMeetingsApi,
+  createFakeProcessingApi,
   INITIAL_QUERY,
   isMeetingsScenario,
+  isProcessingScenario,
   MEETINGS_SCENARIOS,
   parseScenario,
+  PROCESSING_SCENARIOS,
   SCENARIOS,
   type FakeMeetingsApi,
+  type FakeProcessingApi,
   type FakeTalaApi,
+  type MeetingSource,
   type MeetingsScenario
 } from '@api'
 import { AppShell, type View } from '@/components/app-shell'
 import { DevPanel } from '@/components/dev-panel'
+import { MeetingPlaceholder } from '@/features/meeting/meeting-placeholder'
 import { MeetingsScreen } from '@/features/meetings/meetings-screen'
+import { ProcessingScreen } from '@/features/processing/processing-screen'
 import { RecordScreen } from '@/features/record/record-screen'
+import { routeForRow, type Route } from '@/lib/routes'
 import { applyTheme, isThemePreference, readStoredTheme, type ThemePreference } from '@/lib/theme'
 
-const ALL_SCENARIOS = [...SCENARIOS, ...MEETINGS_SCENARIOS]
+const ALL_SCENARIOS = [...SCENARIOS, ...MEETINGS_SCENARIOS, ...PROCESSING_SCENARIOS]
+
+/** The meeting every Processing scenario opens. */
+const SCENARIO_MEETING_ID = `mtg_${'0'.repeat(30)}99`
+
+interface Fakes {
+  record: FakeTalaApi
+  meetings: FakeMeetingsApi
+  processing: FakeProcessingApi
+}
 
 // Phase 5 swaps the fakes for the HTTP client behind the same interfaces.
-function useFakeApis(scenario: string): { record: FakeTalaApi; meetings: FakeMeetingsApi } | null {
-  const [apis, setApis] = useState<{ record: FakeTalaApi; meetings: FakeMeetingsApi } | null>(null)
-  useEffect(() => {
-    // A Meetings scenario leaves Record on "ready", and a Record scenario leaves Meetings on the design list.
-    const next = {
-      record: createFakeApi(isMeetingsScenario(scenario) ? 'ready' : parseScenario(scenario)),
-      meetings: createFakeMeetingsApi(isMeetingsScenario(scenario) ? scenario : 'meetings')
+function createFakes(scenario: string): Fakes {
+  // A Meetings or Processing scenario leaves Record on "ready", and a Record scenario leaves Meetings on the design list.
+  const record = createFakeApi(isMeetingsScenario(scenario) || isProcessingScenario(scenario) ? 'ready' : parseScenario(scenario))
+  const meetings = createFakeMeetingsApi(isMeetingsScenario(scenario) ? scenario : 'meetings')
+  // Processing follows the list (and Record, for a meeting that was just recorded), unless a scenario fixes its state.
+  const source: MeetingSource = {
+    async find(id) {
+      try {
+        // Record first: a meeting that was just recorded is newer than any list row (the fakes' ids can collide).
+        const recorded = await record.getMeeting(id).catch(() => undefined)
+        if (!recorded) {
+          const row = (await meetings.listMeetings()).find((m) => m.id === id)
+          return row && { title: row.title, started_at: row.started_at, duration_s: row.duration_s, status: row.status }
+        }
+        return {
+          title: recorded.title,
+          started_at: recorded.started_at,
+          duration_s: Math.max(0, Math.round((Date.now() - Date.parse(recorded.started_at)) / 1000)),
+          attendees: recorded.attendees,
+          status: 'stopping'
+        }
+      } catch {
+        return undefined
+      }
+    },
+    async remove(id) {
+      meetings.remove(id)
     }
+  }
+  const processing = createFakeProcessingApi(isProcessingScenario(scenario) ? scenario : 'auto', source)
+  return { record, meetings, processing }
+}
+
+function useFakeApis(scenario: string): Fakes | null {
+  const [apis, setApis] = useState<Fakes | null>(null)
+  useEffect(() => {
+    const next = createFakes(scenario)
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the fakes own timers, so they are created and disposed with the effect
     setApis(next)
     return () => {
       next.record.dispose()
       next.meetings.dispose()
+      next.processing.dispose()
       setApis(null)
     }
   }, [scenario])
@@ -40,13 +87,18 @@ function useFakeApis(scenario: string): { record: FakeTalaApi; meetings: FakeMee
 }
 
 function initialScenario(raw: string | null): string {
-  return isMeetingsScenario(raw) ? raw : parseScenario(raw)
+  return isMeetingsScenario(raw) || isProcessingScenario(raw) ? raw : parseScenario(raw)
+}
+
+function routeFor(scenario: string): Route {
+  if (isProcessingScenario(scenario)) return { name: 'processing', id: SCENARIO_MEETING_ID, diskFull: scenario === 'processing-transcribing-disk-full' }
+  return { name: isMeetingsScenario(scenario) ? 'meetings' : 'record' }
 }
 
 export function App() {
   const params = new URLSearchParams(window.location.search)
   const [scenario, setScenario] = useState(() => initialScenario(params.get('scenario')))
-  const [view, setView] = useState<View>(() => (isMeetingsScenario(scenario) ? 'meetings' : 'record'))
+  const [route, setRoute] = useState<Route>(() => routeFor(scenario))
   const [theme, setTheme] = useState<ThemePreference>(() => {
     const fromUrl = params.get('theme')
     return isThemePreference(fromUrl) ? fromUrl : readStoredTheme()
@@ -60,25 +112,50 @@ export function App() {
 
   const changeScenario = (next: string): void => {
     setScenario(next)
-    setView(isMeetingsScenario(next) ? 'meetings' : 'record')
+    setRoute(routeFor(next))
   }
 
+  const toMeetings = useCallback(() => setRoute({ name: 'meetings' }), [])
+  const toRecord = useCallback(() => setRoute({ name: 'record' }), [])
+  const openMeeting = useCallback((id: string) => setRoute({ name: 'meeting', id }), [])
+  // After Stop, once the audio is saved, Tala moves on to transcribing it.
+  const openProcessing = useCallback((id: string, reason: 'user' | 'disk_full' | 'shutdown') => setRoute({ name: 'processing', id, diskFull: reason === 'disk_full' }), [])
+
+  const shellView: View = route.name === 'record' ? 'record' : 'meetings'
+
   return (
-    <AppShell view={view} onNavigate={setView}>
+    <AppShell view={shellView} onNavigate={(view) => setRoute({ name: view })}>
       {apis ? (
         <>
-          {/* Record stays mounted, hidden, so a running recording keeps its state while Meetings is open. */}
-          <div className="h-full" hidden={view !== 'record'}>
-            <RecordScreen key={scenario} api={apis.record} active={view === 'record'} />
+          {/* Record stays mounted, hidden, so a running recording keeps its state while another screen is open. */}
+          <div className="h-full" hidden={route.name !== 'record'}>
+            <RecordScreen key={scenario} api={apis.record} active={route.name === 'record'} onStopped={openProcessing} />
           </div>
-          {view === 'meetings' ? (
+          {route.name === 'meetings' ? (
             <MeetingsScreen
               key={scenario}
               api={apis.meetings}
-              onNewRecording={() => setView('record')}
+              onNewRecording={toRecord}
+              onOpenMeeting={(item) => {
+                const next = routeForRow(item)
+                if (next) setRoute(next)
+              }}
               initialQuery={isMeetingsScenario(scenario) ? INITIAL_QUERY[scenario as MeetingsScenario] : undefined}
             />
           ) : null}
+          {route.name === 'processing' ? (
+            <ProcessingScreen
+              key={route.id}
+              api={apis.processing}
+              meetingId={route.id}
+              diskFull={route.diskFull}
+              onBack={toMeetings}
+              onNewRecording={toRecord}
+              onOpenMeeting={openMeeting}
+              onDeleted={toMeetings}
+            />
+          ) : null}
+          {route.name === 'meeting' ? <MeetingPlaceholder onBack={toMeetings} /> : null}
         </>
       ) : null}
       {import.meta.env.DEV ? <DevPanel scenario={scenario} scenarios={ALL_SCENARIOS} theme={theme} onScenario={changeScenario} onTheme={setTheme} /> : null}
