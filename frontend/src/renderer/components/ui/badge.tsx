@@ -12,6 +12,8 @@ const badgeVariants = cva('inline-flex h-6 flex-none items-center gap-1 whitespa
       // Indigo is for Tala at work: Transcribing and Writing summary only.
       working: 'bg-(--color-accent-subtle-bg) text-(--color-accent-text)',
       done: 'bg-(--color-success-subtle-bg) text-ok-text',
+      // Something needs attention but nothing failed (Needs API key).
+      warning: 'bg-warn-subtle text-warn-text',
       // Failures are pale crimson with an outline, so they never rely on colour alone.
       failed: 'border border-(--color-danger-default) bg-(--color-danger-subtle-bg) text-(--color-danger-text)'
     }
