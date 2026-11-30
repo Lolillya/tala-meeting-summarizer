@@ -35,7 +35,7 @@ interface ProcessingScreenProps {
   diskFull?: boolean
   onBack: () => void
   onNewRecording: () => void
-  /** Opens Tala's own Settings. There is no Settings screen yet, so the app passes nothing. */
+  /** Opens Tala's own Settings. There is no Settings screen yet, so the app passes nothing and Open settings is left out. */
   onOpenSettings?: () => void
   /** The transcript or summary is ready: open the Meeting screen. */
   onOpenMeeting: (meetingId: string) => void
@@ -79,7 +79,7 @@ function Fact({ label, value }: { label: string; value: string }) {
   )
 }
 
-export function ProcessingScreen({ api, meetingId, diskFull = false, onBack, onNewRecording, onOpenSettings = () => undefined, onOpenMeeting, onDeleted }: ProcessingScreenProps) {
+export function ProcessingScreen({ api, meetingId, diskFull = false, onBack, onNewRecording, onOpenSettings, onOpenMeeting, onDeleted }: ProcessingScreenProps) {
   const p = useProcessing(api, meetingId)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const handedOver = useRef(false)
@@ -160,7 +160,7 @@ export function ProcessingScreen({ api, meetingId, diskFull = false, onBack, onN
       </Button>
     ),
     'open-settings': (
-      <Button variant="outline" onClick={onOpenSettings}>
+      <Button variant="outline" onClick={() => onOpenSettings?.()}>
         <Settings aria-hidden="true" />
         Open settings
       </Button>
@@ -236,7 +236,9 @@ export function ProcessingScreen({ api, meetingId, diskFull = false, onBack, onN
           <div className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t pt-5">
             <p className="min-w-48 flex-1 text-body-sm text-fg-secondary">{model.footer.text}</p>
             <div className="flex flex-wrap justify-end gap-2">
-              {model.footer.actions.map((action) => (
+              {model.footer.actions
+                .filter((a) => a !== 'open-settings' || onOpenSettings)
+                .map((action) => (
                 <Fragment key={action}>{buttons[action]}</Fragment>
               ))}
             </div>

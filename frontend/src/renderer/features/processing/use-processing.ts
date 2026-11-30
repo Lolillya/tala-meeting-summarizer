@@ -14,6 +14,8 @@ export function useProcessing(api: ProcessingApi, meetingId: string) {
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const loadNo = useRef(0)
+  // The backend announces meeting.deleted before it answers the delete, so that event does not mean "gone" yet.
+  const deleting = useRef(false)
 
   // Reads the meeting, and its running job so a screen opened mid-way shows the real percentage at once.
   useEffect(() => {
@@ -29,9 +31,11 @@ export function useProcessing(api: ProcessingApi, meetingId: string) {
         // An event that arrived while the job was loading is newer, so only fill the gap.
         setJob((current) => (next.active_job_id === null ? null : (current?.id === next.active_job_id ? current : running)))
         setLoad('ready')
+        setBusy(false)
       } catch (error) {
         if (stale()) return
         setLoad(error instanceof ApiError && error.status === 404 ? 'missing' : 'offline')
+        setBusy(false)
       }
     })()
     return () => {
@@ -54,7 +58,7 @@ export function useProcessing(api: ProcessingApi, meetingId: string) {
             if (event.data.meeting_id === meetingId) setReloads((n) => n + 1)
             break
           case 'meeting.deleted':
-            if (event.data.meeting_id === meetingId) setLoad('missing')
+            if (event.data.meeting_id === meetingId && !deleting.current) setLoad('missing')
             break
         }
       }),
@@ -74,10 +78,10 @@ export function useProcessing(api: ProcessingApi, meetingId: string) {
       setActionError(null)
       try {
         await api.transcribe(meetingId, request)
+        // Stays busy until the reload shows the new state, so the buttons can't be pressed in between.
         setReloads((n) => n + 1)
       } catch (error) {
         setActionError(error instanceof ApiError ? error.message : OFFLINE_MESSAGE)
-      } finally {
         setBusy(false)
       }
     },
@@ -86,10 +90,12 @@ export function useProcessing(api: ProcessingApi, meetingId: string) {
 
   /** Resolves to an error message, or `null` when the meeting is gone. The caller has already asked the user. */
   const remove = useCallback(async (): Promise<string | null> => {
+    deleting.current = true
     try {
       await api.deleteMeeting(meetingId)
       return null
     } catch (error) {
+      deleting.current = false
       return error instanceof ApiError ? error.message : OFFLINE_MESSAGE
     }
   }, [api, meetingId])

@@ -313,3 +313,54 @@ describe('when Tala does not answer', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent("Tala isn't responding")
   })
 })
+
+describe('Delete meeting, with the backend announcing meeting.deleted first', () => {
+  it('goes back to Meetings without flashing "can\'t find this meeting"', async () => {
+    const failed: ProcessingMeeting = { ...base, status: 'transcription_failed', active_job_id: null, error: { code: 'SILENT_RECORDING', message: 'Silent.', at: '2026-11-28T15:55:00Z', details: {} } }
+    const { api, emit } = stubApi(failed, null)
+    api.deleteMeeting.mockImplementation(async () => {
+      emit({ type: 'meeting.deleted', data: { meeting_id: 'mtg_1' } })
+    })
+    const onDeleted = vi.fn()
+    const user = userEvent.setup()
+    render(<ProcessingScreen api={api} meetingId="mtg_1" onBack={vi.fn()} onNewRecording={vi.fn()} onOpenMeeting={vi.fn()} onDeleted={onDeleted} />)
+    await user.click(await screen.findByRole('button', { name: 'Delete meeting' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete meeting' }))
+    await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1))
+    expect(screen.queryByText("Tala can't find this meeting")).not.toBeInTheDocument()
+  })
+
+  it('still shows the meeting is gone when it is deleted somewhere else', async () => {
+    const { api, emit } = stubApi(base, running)
+    render(<ProcessingScreen api={api} meetingId="mtg_1" onBack={vi.fn()} onNewRecording={vi.fn()} onOpenMeeting={vi.fn()} onDeleted={vi.fn()} />)
+    await screen.findByText('Transcribing your mic')
+    act(() => emit({ type: 'meeting.deleted', data: { meeting_id: 'mtg_1' } }))
+    expect(await screen.findByRole('alert')).toHaveTextContent("Tala can't find this meeting")
+  })
+})
+
+describe('Open settings', () => {
+  it('is left out until the app has a Settings screen to open', async () => {
+    fake = createFakeProcessingApi('processing-failed-no-speech', undefined, NOW)
+    render(<ProcessingScreen api={fake} meetingId="mtg_1" onBack={vi.fn()} onNewRecording={vi.fn()} onOpenMeeting={vi.fn()} onDeleted={vi.fn()} />)
+    expect(await screen.findByText('No speech on computer audio')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Open settings' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+})
+
+describe('Try again stays pressed until the meeting reloads', () => {
+  it('keeps the button disabled between the 202 and the new state', async () => {
+    const failed: ProcessingMeeting = { ...base, status: 'transcription_failed', active_job_id: null, error: { code: 'TRANSCRIPTION_ERROR', message: 'x', at: '2026-11-28T15:55:00Z', details: { track: 'me', percent: 10 } } }
+    const { api } = stubApi(failed, null)
+    const user = userEvent.setup()
+    render(<ProcessingScreen api={api} meetingId="mtg_1" onBack={vi.fn()} onNewRecording={vi.fn()} onOpenMeeting={vi.fn()} onDeleted={vi.fn()} />)
+    const button = await screen.findByRole('button', { name: 'Try again' })
+    // The reload that follows the 202 has not answered yet: the button must not come back to life.
+    api.getMeeting.mockImplementationOnce(() => new Promise(() => undefined))
+    await user.click(button)
+    await waitFor(() => expect(api.transcribe).toHaveBeenCalled())
+    await waitFor(() => expect(api.getMeeting).toHaveBeenCalledTimes(2))
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeDisabled()
+  })
+})
