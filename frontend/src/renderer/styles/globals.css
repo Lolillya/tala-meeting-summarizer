@@ -84,6 +84,16 @@
   --spacing-rail: 56px;
   --spacing-aside: 392px;
   --spacing-record-button: 88px;
+  --animate-indeterminate: indeterminate 1.4s var(--motion-easing-standard) infinite;
+
+  @keyframes indeterminate {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(300%);
+    }
+  }
 }
 
 @layer base {
