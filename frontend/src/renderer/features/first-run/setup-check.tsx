@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { cn } from '@/lib/utils'
 import { InlineAlert } from '../record/inline-alert'
-import { buildChecks, type CheckTone } from './setup-model'
+import { buildChecks, downloadAnnouncement, type CheckTone } from './setup-model'
 import { useSetupCheck } from './use-setup-check'
 
 const STATUS_ICON: Record<CheckTone, { icon: LucideIcon; className: string; label: string }> = {
@@ -39,7 +39,12 @@ export function SetupCheck({ api }: { api: SettingsApi }) {
 
   const checks = buildChecks(c.devices, c.status, c.options, c.download)
   return (
-    <ul aria-label="Setup checks" className="divide-y divide-(--color-border-subtle)">
+    <>
+      {/* Read out when the model starts downloading, finishes or fails (and again after Try again). */}
+      <p role="status" className="sr-only">
+        {downloadAnnouncement(c.status, c.download)}
+      </p>
+      <ul aria-label="Setup checks" className="divide-y divide-(--color-border-subtle)">
       {checks.map((check) => {
         const status = STATUS_ICON[check.tone]
         const StatusIcon = status.icon
@@ -67,5 +72,6 @@ export function SetupCheck({ api }: { api: SettingsApi }) {
         )
       })}
     </ul>
+    </>
   )
 }

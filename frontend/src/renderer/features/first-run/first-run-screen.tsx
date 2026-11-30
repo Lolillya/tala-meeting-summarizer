@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
 import { InlineAlert } from '../record/inline-alert'
-import { saveErrors, validatePatch, type FieldErrors } from '../settings/settings-model'
+import { saveFailure, validatePatch, type FieldErrors } from '../settings/settings-model'
 import { SetupCheck } from './setup-check'
 
 interface FirstRunProps {
@@ -79,9 +79,15 @@ function AboutYou({ api, onBack, onNext }: { api: SettingsApi; onBack: () => voi
   const [folder, setFolder] = useState('')
   const [errors, setErrors] = useState<FieldErrors>({})
   const [offline, setOffline] = useState(false)
+  // A failure that belongs to no field (a settings file in use, a full disk, Tala not answering).
+  const [problem, setProblem] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [reloads, setReloads] = useState(0)
+  // Which part to put the cursor on after a failed Continue; `n` makes a repeat failure move it again.
+  const [focusOn, setFocusOn] = useState<{ target: 'name' | 'folder' | 'problem'; n: number } | null>(null)
+  const nameInput = useRef<HTMLInputElement>(null)
   const folderInput = useRef<HTMLInputElement>(null)
+  const problemBox = useRef<HTMLDivElement>(null)
   const ids = { name: useId(), nameHint: useId(), nameError: useId(), folder: useId(), folderError: useId() }
 
   useEffect(() => {
@@ -102,18 +108,34 @@ function AboutYou({ api, onBack, onNext }: { api: SettingsApi; onBack: () => voi
     }
   }, [api, reloads])
 
+  useEffect(() => {
+    if (!focusOn) return
+    const box = { name: nameInput, folder: folderInput, problem: problemBox }[focusOn.target]
+    box.current?.focus()
+  }, [focusOn])
+
+  const fail = (fields: FieldErrors, message: string | null): void => {
+    setErrors(fields)
+    setProblem(message)
+    const target = fields.your_name ? 'name' : fields.output_folder ? 'folder' : 'problem'
+    setFocusOn((f) => ({ target, n: (f?.n ?? 0) + 1 }))
+  }
+
   const next = async (): Promise<void> => {
+    if (saving) return
     const patch = { your_name: name ?? '', output_folder: folder }
     const invalid = validatePatch(patch)
-    setErrors(invalid)
-    if (Object.keys(invalid).length > 0) return
+    setProblem(null)
+    if (Object.keys(invalid).length > 0) return fail(invalid, null)
+    setErrors({})
     setSaving(true)
     try {
       await api.patchSettings(patch)
       onNext()
     } catch (error) {
-      // What was typed stays, with the reason under it.
-      setErrors(saveErrors(error, 'your_name'))
+      // What was typed stays, with the reason where it belongs.
+      const { fields, message } = saveFailure(error)
+      fail(fields, message)
     } finally {
       setSaving(false)
     }
@@ -152,6 +174,7 @@ function AboutYou({ api, onBack, onNext }: { api: SettingsApi; onBack: () => voi
           </Label>
           <Input
             id={ids.name}
+            ref={nameInput}
             className="mt-2"
             value={name}
             autoComplete="off"
@@ -188,13 +211,22 @@ function AboutYou({ api, onBack, onNext }: { api: SettingsApi; onBack: () => voi
           </div>
           <FieldError id={ids.folderError} message={errors.output_folder} />
 
+          {problem ? (
+            <div ref={problemBox} tabIndex={-1} className="mt-5 outline-none">
+              <InlineAlert icon={TriangleAlert} title="Tala couldn't save these">
+                {problem}
+              </InlineAlert>
+            </div>
+          ) : null}
+
           <div className="mt-8 flex items-center justify-between">
-            <Button variant="ghost" size="lg" onClick={onBack}>
+            {/* Back would leave a save that is still on its way, and then Continue would move on anyway. */}
+            <Button variant="ghost" size="lg" disabled={saving} onClick={onBack}>
               <ArrowLeft aria-hidden="true" />
               Back
             </Button>
             <Button type="submit" size="lg" disabled={saving}>
-              Continue
+              {saving ? 'Saving…' : 'Continue'}
             </Button>
           </div>
         </form>

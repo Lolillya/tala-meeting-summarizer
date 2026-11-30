@@ -71,3 +71,12 @@ export function buildChecks(devices: Devices, status: Status, options: SettingsO
     }
   ]
 }
+
+/** What a screen reader hears when the download changes state. It leaves out the percentage, so it doesn't speak at every step. */
+export function downloadAnnouncement(status: Status, download: Download): string {
+  const model = status.whisper_model
+  if (download.state === 'running') return `Transcription: downloading Whisper ${model}`
+  if (download.state === 'failed') return `Transcription: Whisper ${model} didn't download. ${download.message}`
+  if (download.state === 'ready' || status.whisper_model_ready) return `Transcription: Whisper ${model} is installed and ready`
+  return ''
+}

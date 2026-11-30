@@ -234,12 +234,12 @@ test.describe('First run', () => {
     t = await launch('first-run-download')
     await expect(t.page.getByText(/Downloading Whisper small · \d+% of 484 MB/)).toBeVisible()
     await expect(t.page.getByRole('button', { name: 'Finish setup' })).toBeEnabled()
-    await expect(t.page.getByText('Whisper small is installed and ready')).toBeVisible({ timeout: 15_000 })
+    await expect(t.page.getByText('Whisper small is installed and ready', { exact: true })).toBeVisible({ timeout: 15_000 })
   })
 
   test('a failed download says why and Try again starts it again', async () => {
     t = await launch('first-run-download-failed')
-    await expect(t.page.getByText("Tala couldn't download the Whisper model.")).toBeVisible({ timeout: 10_000 })
+    await expect(t.page.getByText("Tala couldn't download the Whisper model.").first()).toBeVisible({ timeout: 10_000 })
     await t.page.getByRole('button', { name: 'Try again' }).click()
     await expect(t.page.getByText(/Downloading Whisper small/)).toBeVisible()
   })
