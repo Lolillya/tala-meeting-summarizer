@@ -28,7 +28,11 @@ export interface MeetingSource {
   remove(id: string): Promise<void>
 }
 
-export type FakeProcessingApi = ProcessingApi & { dispose: () => void }
+/**
+ * `startSummary` is the Meeting screen's Generate summary reaching a meeting this fake owns. It is not on
+ * `ProcessingApi` on purpose: Processing itself never writes a summary.
+ */
+export type FakeProcessingApi = ProcessingApi & { dispose: () => void; startSummary: (id: string) => void }
 
 type Kind =
   | 'transcribing'
@@ -320,6 +324,15 @@ export function createFakeProcessingApi(scenario: ProcessingScenario | 'auto', s
       entries.delete(id)
       await source?.remove(id)
       emit({ type: 'meeting.deleted', data: { meeting_id: id } })
+    },
+
+    startSummary(id) {
+      const entry = entries.get(id)
+      if (!entry) throw apiError(404, 'NOT_FOUND', "Tala can't find that meeting.")
+      const next = withJob({ ...entry.meeting, status: 'writing_summary', error: null }, 'summary')
+      publish(id, next)
+      emit({ type: 'meeting.updated', data: { meeting_id: id, status: 'writing_summary' } })
+      later(SUMMARY_MS, () => finish(id, 'done'))
     },
 
     subscribe(listener) {

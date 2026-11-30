@@ -10,3 +10,16 @@ export type { ProcessingApi } from './processing-api'
 export * from './processing-types'
 export { PROCESSING_SCENARIOS, isProcessingScenario, type ProcessingScenario } from './processing-scenarios'
 export { createFakeProcessingApi, type FakeProcessingApi, type KnownMeeting, type MeetingSource } from './fake/fake-processing-api'
+export type { MeetingApi } from './meeting-api'
+export * from './meeting-types'
+export {
+  MEETING_SCENARIOS,
+  SCENARIO_OVERLAY,
+  SCENARIO_TAB,
+  isMeetingScenario,
+  type MeetingOverlay,
+  type MeetingScenario,
+  type MeetingTab
+} from './meeting-scenarios'
+export { createFakeMeetingApi, createFakePlayback, SCENARIO_MEETING_ID, type DirectoryEntry, type FakeMeetingApi, type MeetingDirectory } from './fake/fake-meeting-api'
+export { countPeople } from './fake/fake-meeting-data'

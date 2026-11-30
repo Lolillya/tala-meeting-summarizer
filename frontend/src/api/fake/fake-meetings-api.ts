@@ -95,7 +95,12 @@ function matches(seedRow: Seed, q: string): boolean {
 }
 
 /** `remove` is how a delete made on another screen reaches the list. */
-export type FakeMeetingsApi = MeetingsApi & { dispose: () => void; remove: (id: string) => void }
+export type FakeMeetingsApi = MeetingsApi & {
+  dispose: () => void
+  remove: (id: string) => void
+  /** Edit details made on the Meeting screen. */
+  update: (id: string, patch: { title?: string; attendee_count?: number }) => void
+}
 
 /** An in-memory MeetingsApi. `now` only fixes the seed dates, so tests are steady. */
 export function createFakeMeetingsApi(scenario: MeetingsScenario, now: Date = new Date()): FakeMeetingsApi {
@@ -142,6 +147,12 @@ export function createFakeMeetingsApi(scenario: MeetingsScenario, now: Date = ne
 
     remove(id: string) {
       rows.delete(id)
+    },
+
+    update(id, patch) {
+      const row = rows.get(id)
+      if (!row) return
+      rows.set(id, { ...row, ...(patch.title !== undefined ? { title: patch.title } : {}), ...(patch.attendee_count !== undefined ? { attendee_count: patch.attendee_count } : {}) })
     },
 
     subscribeMeetings(listener) {

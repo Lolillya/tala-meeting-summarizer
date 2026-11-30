@@ -148,9 +148,20 @@ describe('fake processing API: delete and the other fakes', () => {
     expect(fresh.tracks.map((t) => t.percent)).toEqual([0, 0])
   })
 
-  it('has no way to write a summary', () => {
+  it('has no way to write a summary of its own: the one dev hook is the press on Generate summary', () => {
     api = createFakeProcessingApi('processing-transcribing', undefined, NOW)
-    expect(Object.keys(api).filter((k) => /summary/i.test(k))).toEqual([])
+    expect(Object.keys(api).filter((k) => /summary/i.test(k))).toEqual(['startSummary'])
+  })
+
+  it('startSummary moves a ready meeting to Writing summary and ends in Done; nothing else does', async () => {
+    api = createFakeProcessingApi('auto', { find: async () => ({ title: 'A', started_at: '2026-11-27T16:00:00Z', duration_s: 600, status: 'transcript_ready' }), remove: async () => undefined }, NOW)
+    expect((await api.getMeeting('m')).status).toBe('transcript_ready')
+    vi.advanceTimersByTime(60_000)
+    expect((await api.getMeeting('m')).status).toBe('transcript_ready')
+    api.startSummary('m')
+    expect((await api.getMeeting('m')).status).toBe('writing_summary')
+    vi.advanceTimersByTime(5000)
+    expect((await api.getMeeting('m')).status).toBe('done')
   })
 
   it('opens a meeting once when two reads arrive together (StrictMode), so timers are not doubled', async () => {
