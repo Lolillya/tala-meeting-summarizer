@@ -67,10 +67,7 @@ export function formatMeetingRange(startIso: string, endIso: string | null, now:
  * "Documents" on when the path has one ("Documents\Meeting Notes").
  */
 export function formatSavedTo(folderPath: string): string {
-  const parts = folderPath.split('\\').filter(Boolean)
-  const parent = parts.slice(0, -1)
-  const documents = parent.findIndex((p) => p.toLowerCase() === 'documents')
-  return (documents >= 0 ? parent.slice(documents) : parent.slice(-2)).join('\\')
+  return formatFolder(folderPath.split('\\').filter(Boolean).slice(0, -1).join('\\'), 2)
 }
 
 /** A file size: "80.6 MB", "41 KB", "512 B". */
@@ -99,10 +96,10 @@ export function formatWeekdayTime(iso: string, now: Date = new Date()): string {
 }
 
 /** A meeting folder from "Documents" on ("Documents\Meeting Notes\2026-11-24 1000 Weekly product sync"). */
-export function formatFolder(folderPath: string): string {
+export function formatFolder(folderPath: string, fallbackParts = 3): string {
   const parts = folderPath.split('\\').filter(Boolean)
   const documents = parts.findIndex((p) => p.toLowerCase() === 'documents')
-  return (documents >= 0 ? parts.slice(documents) : parts.slice(-3)).join('\\')
+  return (documents >= 0 ? parts.slice(documents) : parts.slice(-fallbackParts)).join('\\')
 }
 
 /** "44%": a share of talk time, as a whole number. */
