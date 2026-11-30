@@ -66,8 +66,11 @@ export interface MeetingEditPatch {
   notes?: string
 }
 
-/** Section 4, GET /meetings/{id}/export: PDF is made by Electron, the others by the backend. */
-export type ExportFormat = 'md' | 'docx' | 'txt' | 'pdf'
+/** Section 4, GET /meetings/{id}/export?format=: the only formats the endpoint has. There is no `pdf`. */
+export type ExportFormat = 'md' | 'docx' | 'txt'
+
+/** What the Export menu offers: the backend formats, and PDF, which Electron makes with `printToPDF`. Never sent as `?format=pdf`. */
+export type ExportChoice = ExportFormat | 'pdf'
 
 /** The file the user saved. */
 export interface ExportedFile {
@@ -82,8 +85,8 @@ export interface SavedExport {
 
 /**
  * Section 3 `Settings`, only what the Meeting screen reads: which attendee is the user, and the model Generate
- * summary will use. The client turns `claude_model` into its label with `GET /settings/options`, so the screen
- * never shows the raw id.
+ * summary will use. `claude_model_label` is not a `Settings` field: the client reads it from `GET /settings/options`
+ * (`claude_models`, the entry whose `id` is `claude_model`), so the screen never shows the raw id.
  */
 export interface MeetingSettings {
   your_name: string
@@ -115,6 +118,11 @@ export interface AudioPlayback {
   setRate(rate: number): void
   /** Called on every change of position, play state or rate. Returns the function that stops listening. */
   subscribe(listener: (state: PlaybackState) => void): () => void
-  /** Stops playing and lets go of the audio. The screen calls it on leaving, and before Delete. */
+  /**
+   * Pauses and lets go of the audio files, so Windows can delete them. The screen calls it before Delete. Playing
+   * again after a failed delete takes the audio up again from the same position.
+   */
+  release(): void
+  /** Stops for good. The screen calls it on leaving. */
   dispose(): void
 }

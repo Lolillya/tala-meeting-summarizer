@@ -32,7 +32,7 @@ export function usePlayback(api: MeetingApi, meetingId: string, durationS: numbe
     },
     seek: (seconds: number) => playback.current?.seek(seconds),
     setRate: (rate: number) => playback.current?.setRate(rate),
-    /** Delete stops the audio first: Windows can't remove a file that is playing. */
-    pause: () => playback.current?.pause()
+    /** Delete lets go of the audio first: Windows can't remove a file that is open, even a paused one. */
+    release: () => playback.current?.release()
   }
 }

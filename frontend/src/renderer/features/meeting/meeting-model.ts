@@ -1,13 +1,7 @@
 import type { MeetingDetail, MeetingError, TrackInfo, TranscriptSegment } from '@api'
 import { formatPosition, formatWeekdayTime } from '@/lib/format'
 
-/** The attendees string as a list: names split on commas and new lines, like the backend counts them. */
-export function attendeeNames(attendees: string): string[] {
-  return attendees
-    .split(/[,\n]/)
-    .map((n) => n.trim())
-    .filter(Boolean)
-}
+export { attendeeNames } from '@api'
 
 /** True when the attendee is the user, by the name in Settings. Nothing is guessed: no match, no "(you)". */
 export function isYou(name: string, yourName: string | null): boolean {
@@ -49,7 +43,7 @@ export function summaryFailure(error: MeetingError | null, hasSummary: boolean, 
   let reason: string
   switch (error?.code) {
     case 'CLAUDE_TIMEOUT':
-      reason = `Claude didn't answer within ${timeout} min${when}.`
+      reason = `Claude didn't answer within ${timeout} ${timeout === 1 ? 'minute' : 'minutes'}${when}.`
       break
     case 'NO_INTERNET':
       reason = `Tala couldn't reach Claude${when}.`
@@ -82,7 +76,13 @@ export type SummaryBlock =
   | { type: 'list'; items: string[] }
   | { type: 'table'; header: string[]; rows: string[][] }
 
-const cells = (line: string): string[] => line.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|').map((c) => c.trim())
+// Cells split on pipes that are not escaped, as the backend's export does; `\|` is a pipe in the text.
+const cells = (line: string): string[] =>
+  line
+    .replace(/^\s*\|/, '')
+    .replace(/(?<!\\)\|\s*$/, '')
+    .split(/(?<!\\)\|/)
+    .map((c) => c.trim().replace(/\\\|/g, '|'))
 const isRule = (line: string): boolean => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(line)
 
 /**

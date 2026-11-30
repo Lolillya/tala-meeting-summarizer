@@ -179,7 +179,7 @@ describe('Meeting · Summary', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Weekly product sync' })).toBeInTheDocument()
     expect(screen.getByRole('status', { name: 'Meeting status' })).toHaveTextContent('Done')
     expect(screen.getByText('Tue 24 Nov 2026, 10:00–10:42 · 42 min · 6 people')).toBeInTheDocument()
-    const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
+    const headings = within(screen.getByRole('region', { name: 'Summary' })).getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
     expect(headings).toEqual(['Overview', 'Key decisions', 'Action items', 'Open questions and risks', 'Discussion notes'])
     expect(screen.getByText(/The team agreed to ship offline recording in the 2.4 release on 9 December\./)).toBeInTheDocument()
     expect(screen.getByText(/Written by Claude Sonnet 5\.5 · Tue 24 Nov, 10:44/)).toBeInTheDocument()
@@ -213,7 +213,7 @@ describe('Meeting · Summary', () => {
     expect(panel.getByText('41 KB')).toBeInTheDocument()
     expect(panel.getByText('6 KB')).toBeInTheDocument()
     await user.click(panel.getByRole('button', { name: 'Open folder' }))
-    expect(openFolder).toHaveBeenCalledWith(expect.stringContaining('2026-11-24 1000 Weekly product sync'))
+    expect(openFolder).toHaveBeenCalledWith(SCENARIO_MEETING_ID)
   })
 
   it('copies the summary text', async () => {
@@ -244,7 +244,7 @@ describe('Meeting · Summary failed', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Vendor call: Kestrel Audio' })).toBeInTheDocument()
     expect(screen.getByRole('status', { name: 'Meeting status' })).toHaveTextContent('Summary failed')
     const alert = screen.getByText("Tala couldn't write the summary").closest('[role="alert"]') as HTMLElement
-    expect(alert).toHaveTextContent("Claude didn't answer within 3 min (Thu 16:41). Your audio and transcript are saved, so nothing from the meeting is lost.")
+    expect(alert).toHaveTextContent("Claude didn't answer within 3 minutes (Thu 16:41). Your audio and transcript are saved, so nothing from the meeting is lost.")
     expect(screen.getByText('Check that this PC is online.')).toBeInTheDocument()
     expect(screen.getByText('Wait a minute and try again. Claude may be busy.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /copy|regenerate/i })).not.toBeInTheDocument()
@@ -263,9 +263,9 @@ describe('Meeting · Regenerate failed', () => {
     setup('meeting-regenerate-failed')
     expect(await screen.findByText("Tala couldn't write a new summary")).toBeInTheDocument()
     expect(screen.getByRole('status', { name: 'Meeting status' })).toHaveTextContent('Summary failed')
-    expect(screen.getByText("Claude didn't answer within 3 min (Tue 16:05). The summary below is the earlier one, and it hasn't changed.")).toBeInTheDocument()
+    expect(screen.getByText("Claude didn't answer within 3 minutes (Tue 16:05). The summary below is the earlier one, and it hasn't changed.")).toBeInTheDocument()
     expect(screen.getByText(/Earlier summary · Written by Claude Sonnet 5\.5 · Tue 24 Nov, 10:44/)).toBeInTheDocument()
-    expect(screen.getAllByRole('heading', { level: 3 })[0]).toHaveTextContent('Overview')
+    expect(within(screen.getByRole('region', { name: 'Summary' })).getAllByRole('heading', { level: 2 })[0]).toHaveTextContent('Overview')
     expect(screen.queryByRole('button', { name: 'Regenerate summary' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Copy summary' })).toBeInTheDocument()
@@ -648,5 +648,55 @@ describe('Open folder', () => {
     const header = (await screen.findByRole('heading', { level: 1 })).closest('header') as HTMLElement
     expect(within(header).queryByRole('button', { name: 'Open folder' })).not.toBeInTheDocument()
     expect(within(screen.getByRole('complementary', { name: 'Meeting details' })).getByRole('button', { name: 'Open folder' })).toBeInTheDocument()
+  })
+})
+
+describe('review fixes', () => {
+  it('Escape and a click outside do nothing while a save is running, so a failed save keeps its error and the typing', async () => {
+    const { user, patchMeeting } = setup('meeting-summary')
+    let fail: (e: Error) => void = () => undefined
+    patchMeeting.mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = reject)))
+    await screen.findByRole('heading', { level: 1 })
+    await user.click(screen.getByRole('button', { name: 'More actions' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit details' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Edit meeting details' })
+    await user.type(within(dialog).getByRole('textbox', { name: 'Title' }), ' (draft)')
+    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled())
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('dialog', { name: 'Edit meeting details' })).toBeInTheDocument()
+    await act(async () => fail(new TypeError('Failed to fetch')))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent("Tala isn't answering")
+    expect(within(dialog).getByRole('textbox', { name: 'Title' })).toHaveValue('Weekly product sync (draft)')
+    // Once the save is over, Escape closes it again.
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('Delete lets go of the audio before it asks the backend to delete', async () => {
+    const api = createFakeMeetingApi('meeting-summary', undefined, NOW)
+    fake = api
+    const order: string[] = []
+    const open = api.openPlayback.bind(api)
+    vi.spyOn(api, 'openPlayback').mockImplementation((id, d) => {
+      const p = open(id, d)
+      vi.spyOn(p, 'release').mockImplementation(() => void order.push('release'))
+      return p
+    })
+    vi.spyOn(api, 'deleteMeeting').mockImplementation(async () => void order.push('delete'))
+    const user = userEvent.setup()
+    render(<MeetingScreen api={api} meetingId={SCENARIO_MEETING_ID} onBack={vi.fn()} onDeleted={vi.fn()} onOpenProcessing={vi.fn()} />)
+    await screen.findByRole('heading', { level: 1 })
+    await user.click(screen.getByRole('button', { name: 'More actions' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete meeting' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete meeting' }))
+    await waitFor(() => expect(order).toEqual(['release', 'delete']))
+  })
+
+  it('the Done summary has h1, then h2 headings, with no level skipped', async () => {
+    setup('meeting-summary')
+    await screen.findByRole('heading', { level: 1 })
+    expect(screen.queryAllByRole('heading', { level: 3 })).toHaveLength(0)
+    expect(within(screen.getByRole('region', { name: 'Summary' })).getAllByRole('heading', { level: 2 })[0]).toHaveTextContent('Overview')
   })
 })

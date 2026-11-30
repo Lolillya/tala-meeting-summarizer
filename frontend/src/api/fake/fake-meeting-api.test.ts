@@ -190,3 +190,17 @@ describe('fake playback', () => {
     expect(api.openPlayback('mtg_other', 2530).getState().position_s).toBe(0)
   })
 })
+
+describe('fake playback: release and dispose', () => {
+  it('release pauses, and playing again carries on from the same position', () => {
+    const p = createFakePlayback(100, 10)
+    p.play()
+    vi.advanceTimersByTime(2000)
+    p.release()
+    expect(p.getState()).toMatchObject({ playing: false, position_s: 12 })
+    p.play()
+    vi.advanceTimersByTime(1000)
+    expect(p.getState().position_s).toBe(13)
+    p.dispose()
+  })
+})

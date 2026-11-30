@@ -2,7 +2,7 @@ import type { SummaryJob } from './meetings-types'
 import type {
   AudioPlayback,
   ExportedFile,
-  ExportFormat,
+  ExportChoice,
   MeetingDetail,
   MeetingEvent,
   MeetingEditPatch,
@@ -31,14 +31,21 @@ export interface MeetingApi {
   /** POST /meetings/{id}/summary: Generate, Try again and Regenerate summary. Fails with API_KEY_MISSING without a key. */
   requestSummary(id: string): Promise<SummaryJob>
   /**
-   * GET /meetings/{id}/export?format=, then Electron's Save dialog (Phase 5 needs a save-file IPC; PDF is
-   * `printToPDF` in Electron). Resolves to the saved file, or `null` when the user closed the dialog.
+   * `md`, `docx` and `txt` are `GET /meetings/{id}/export?format=`; `pdf` is Electron's `printToPDF` of the rendered
+   * summary, and is never sent to the backend. Phase 5: the main process does the writing. It fetches the bytes with
+   * the token, uses only the basename of the `Content-Disposition` file name as the Save dialog's `defaultPath`, and
+   * writes where the user picks. The renderer never supplies a target path. Resolves to the saved file's name, or
+   * `null` when the user closed the dialog.
    */
-  exportMeeting(id: string, format: ExportFormat): Promise<ExportedFile | null>
+  exportMeeting(id: string, choice: ExportChoice): Promise<ExportedFile | null>
   /** POST /meetings/{id}/export/save: writes summary.docx and summary.txt next to summary.md. */
   saveExportToFolder(id: string): Promise<SavedExport>
-  /** Electron `shell.openPath(folder_path)` (Phase 5 needs an open-folder IPC). */
-  openFolder(folderPath: string): Promise<void>
+  /**
+   * Opens the meeting's folder in File Explorer. It takes the meeting id, not a path: in Phase 5 the main process
+   * reads `folder_path` itself from `GET /meetings/{id}`, checks it is a directory under the output folder, and only
+   * then calls `shell.openPath`. The renderer never hands over a path (on Windows `openPath` also runs files).
+   */
+  openFolder(meetingId: string): Promise<void>
   /** GET /settings, only `your_name`: the attendee who is the user is shown as "(you)". */
   getSettings(): Promise<MeetingSettings>
   /** The audio player for one meeting. See `AudioPlayback`. */

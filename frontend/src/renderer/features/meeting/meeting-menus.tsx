@@ -1,6 +1,6 @@
 import type { ReactNode, RefObject } from 'react'
 import { Download, Ellipsis, File, FileDown, FileText, FolderDown, FolderOpen, Pencil, ScrollText, Trash2 } from 'lucide-react'
-import type { ExportFormat } from '@api'
+import type { ExportChoice } from '@api'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { formatFolder } from '@/lib/format'
@@ -25,7 +25,7 @@ interface ExportMenuProps {
   folderPath: string
   open?: boolean
   onOpenChange?: (open: boolean) => void
-  onExport: (format: ExportFormat) => void
+  onExport: (choice: ExportChoice) => void
   onSaveToFolder: () => void
 }
 

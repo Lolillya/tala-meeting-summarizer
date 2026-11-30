@@ -1,5 +1,5 @@
 import { StrictMode } from 'react'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createFakeMeetingApi, SCENARIO_MEETING_ID, SCENARIO_OVERLAY, SCENARIO_TAB, type FakeMeetingApi, type MeetingScenario } from '@api'
 import { MeetingScreen } from './meeting-screen'
@@ -120,7 +120,7 @@ describe('honest output (QA)', () => {
   it('the Summary tab starts with Overview and the word minutes appears nowhere on any tab', async () => {
     const { user, container } = setup('meeting-summary')
     await screen.findByRole('heading', { level: 1 })
-    const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
+    const headings = within(screen.getByRole('region', { name: 'Summary' })).getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
     expect(headings[0]).toBe('Overview')
     for (const name of ['Summary', 'Transcript', 'Audio']) {
       await user.click(screen.getByRole('tab', { name }))

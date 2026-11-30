@@ -22,4 +22,4 @@ export {
   type MeetingTab
 } from './meeting-scenarios'
 export { createFakeMeetingApi, createFakePlayback, SCENARIO_MEETING_ID, type DirectoryEntry, type FakeMeetingApi, type MeetingDirectory } from './fake/fake-meeting-api'
-export { countPeople } from './fake/fake-meeting-data'
+export { attendeeNames, countPeople } from './attendees'

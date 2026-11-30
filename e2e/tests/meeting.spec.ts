@@ -38,7 +38,7 @@ for (const [scenario, file, title, text] of FRAMES) {
         await expect(t.page.locator('h1', { hasText: title }).locator('visible=true')).toBeVisible()
         await expect(t.page.getByText(text).locator('visible=true').first()).toBeVisible()
         // The wording rule: "summary", never "minutes".
-        expect(await t.page.locator('body').innerText()).not.toMatch(/minutes/i)
+        expect(await t.page.locator('body').innerText()).not.toMatch(/(?<!within \d+ )minutes/i)
         // Nothing may push the page sideways, and nothing may log an error.
         const overflow = await t.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
         expect(overflow).toBeLessThanOrEqual(0)

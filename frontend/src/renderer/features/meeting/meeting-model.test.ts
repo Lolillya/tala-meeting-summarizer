@@ -58,14 +58,14 @@ describe('summaryFailure', () => {
   it('says what happened with the time, then that nothing is lost', () => {
     expect(summaryFailure(timeout, false, now)).toEqual({
       title: "Tala couldn't write the summary",
-      body: "Claude didn't answer within 3 min (Thu 16:41). Your audio and transcript are saved, so nothing from the meeting is lost."
+      body: "Claude didn't answer within 3 minutes (Thu 16:41). Your audio and transcript are saved, so nothing from the meeting is lost."
     })
   })
 
   it('says the earlier summary is unchanged when there is one', () => {
     expect(summaryFailure(timeout, true, now)).toEqual({
       title: "Tala couldn't write a new summary",
-      body: "Claude didn't answer within 3 min (Thu 16:41). The summary below is the earlier one, and it hasn't changed."
+      body: "Claude didn't answer within 3 minutes (Thu 16:41). The summary below is the earlier one, and it hasn't changed."
     })
   })
 
@@ -86,5 +86,13 @@ describe('parseSummary', () => {
       { type: 'heading', text: 'Action items' },
       { type: 'table', header: ['Action', 'Owner', 'Due'], rows: [['Fix it', 'Unassigned', 'Not stated']] }
     ])
+  })
+
+  it('splits table cells on unescaped pipes only, and shows an escaped pipe as a pipe', () => {
+    const blocks = parseSummary(String.raw`| Action | Owner | Due |
+| --- | --- | --- |
+| Pick A \| B | Ken Ito | Fri 27 Nov |
+`)
+    expect(blocks).toEqual([{ type: 'table', header: ['Action', 'Owner', 'Due'], rows: [['Pick A | B', 'Ken Ito', 'Fri 27 Nov']] }])
   })
 })

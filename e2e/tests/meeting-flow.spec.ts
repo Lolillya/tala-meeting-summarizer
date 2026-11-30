@@ -25,7 +25,7 @@ test.describe('summary only on request', () => {
     await t.page.getByRole('button', { name: 'Generate summary' }).click()
     await expect(t.page.getByRole('status').filter({ hasText: 'Writing summary' })).toBeVisible()
     await expect(t.page.getByText('Only the transcript text goes to Claude. Your audio stays on this PC.')).toBeVisible()
-    await expect(t.page.getByRole('heading', { level: 3, name: 'Overview' })).toBeVisible({ timeout: 15_000 })
+    await expect(t.page.getByRole('heading', { level: 2, name: 'Overview' })).toBeVisible({ timeout: 15_000 })
     await expect(statusOf(t.page)).toHaveText(/Done/)
     await expect(t.page.getByRole('button', { name: 'Regenerate summary' })).toBeVisible()
     expect(t.errors).toEqual([])
@@ -53,7 +53,7 @@ test.describe('summary only on request', () => {
     await expect(t.page.getByRole('heading', { level: 1, name: 'Hiring sync: QA lead' })).toBeVisible()
     await expect(statusOf(t.page)).toHaveText(/Transcript ready/)
     await t.page.getByRole('button', { name: 'Generate summary' }).click()
-    await expect(t.page.getByRole('heading', { level: 3, name: 'Overview' })).toBeVisible({ timeout: 15_000 })
+    await expect(t.page.getByRole('heading', { level: 2, name: 'Overview' })).toBeVisible({ timeout: 15_000 })
     await t.page.getByRole('navigation').getByRole('button', { name: 'Meetings' }).click()
     await expect(t.page.getByRole('row').filter({ hasText: 'Hiring sync: QA lead' }).getByText('Done')).toBeVisible()
     expect(t.errors).toEqual([])
@@ -67,7 +67,7 @@ test.describe('summary only on request', () => {
     await t.page.waitForTimeout(2000)
     await expect(statusOf(t.page)).toHaveText(/Transcript ready/)
     await t.page.getByRole('button', { name: 'Generate summary' }).click()
-    await expect(t.page.getByRole('heading', { level: 3, name: 'Overview' })).toBeVisible({ timeout: 15_000 })
+    await expect(t.page.getByRole('heading', { level: 2, name: 'Overview' })).toBeVisible({ timeout: 15_000 })
   })
 })
 
@@ -206,7 +206,7 @@ test.describe('size and wording', () => {
             .filter((b) => b.height < 31.5 || b.width < 31.5)
         )
       expect(small).toEqual([])
-      expect(await t.page.locator('main').innerText()).not.toMatch(/minutes/i)
+      expect(await t.page.locator('main').innerText()).not.toMatch(/(?<!within \d+ )minutes/i)
     })
   }
 

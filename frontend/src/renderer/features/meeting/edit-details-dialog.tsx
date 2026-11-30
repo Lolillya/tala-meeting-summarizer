@@ -32,11 +32,10 @@ function errorsFor(values: Record<Field, string>): Partial<Record<Field, string>
 const LABELS: Record<Field, string> = { title: 'Title', attendees: 'Attendees', notes: 'Notes' }
 
 /** The form inside the dialog. It mounts when the dialog opens, so it always starts from the saved details. */
-function EditForm({ meeting, onSave, onDone }: { meeting: EditDetailsDialogProps['meeting']; onSave: EditDetailsDialogProps['onSave']; onDone: () => void }) {
+function EditForm({ meeting, onSave, onDone, busy, onBusy }: { meeting: EditDetailsDialogProps['meeting']; onSave: EditDetailsDialogProps['onSave']; onDone: () => void; busy: boolean; onBusy: (busy: boolean) => void }) {
   const [values, setValues] = useState<Record<Field, string>>({ title: meeting.title, attendees: meeting.attendees, notes: meeting.notes })
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({})
   const [saveError, setSaveError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
   const ids = { title: useId(), attendees: useId(), notes: useId() }
   const titleRef = useRef<HTMLInputElement>(null)
   const attendeesRef = useRef<HTMLTextAreaElement>(null)
@@ -61,9 +60,9 @@ function EditForm({ meeting, onSave, onDone }: { meeting: EditDetailsDialogProps
     if (values.attendees.trim() !== meeting.attendees) patch.attendees = values.attendees.trim()
     if (values.notes !== meeting.notes) patch.notes = values.notes
     if (Object.keys(patch).length === 0) return onDone()
-    setBusy(true)
+    onBusy(true)
     const message = await onSave(patch)
-    setBusy(false)
+    onBusy(false)
     // A failed save keeps everything the user typed.
     if (message !== null) setSaveError(message)
     else onDone()
@@ -128,8 +127,10 @@ function EditForm({ meeting, onSave, onDone }: { meeting: EditDetailsDialogProps
 
 /** The Edit details dialog from the designs. The summary stays as it is: the note says how to update it. */
 export function EditDetailsDialog({ meeting, open, onOpenChange, onSave, returnFocusTo }: EditDetailsDialogProps) {
+  // While a save is running, Escape and a click outside do nothing, so a failed save can still show its error and keep the typing.
+  const [busy, setBusy] = useState(false)
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next) => (busy ? undefined : onOpenChange(next))}>
       <DialogContent
         className="max-w-120"
         onCloseAutoFocus={(event) => {
@@ -142,7 +143,7 @@ export function EditDetailsDialog({ meeting, open, onOpenChange, onSave, returnF
       >
         <DialogTitle>Edit meeting details</DialogTitle>
         <DialogDescription className="sr-only">Change the title, attendees and notes of this meeting.</DialogDescription>
-        <EditForm meeting={meeting} onSave={onSave} onDone={() => onOpenChange(false)} />
+        <EditForm meeting={meeting} onSave={onSave} onDone={() => onOpenChange(false)} busy={busy} onBusy={setBusy} />
       </DialogContent>
     </Dialog>
   )

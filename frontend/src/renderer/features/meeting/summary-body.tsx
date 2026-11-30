@@ -24,9 +24,9 @@ export function SummaryBody({ markdown }: { markdown: string }) {
         switch (block.type) {
           case 'heading':
             return (
-              <h3 key={i} className="mt-4 text-h3 first:mt-0">
+              <h2 key={i} className="mt-4 text-h3 first:mt-0">
                 {block.text}
-              </h3>
+              </h2>
             )
           case 'paragraph':
             return (

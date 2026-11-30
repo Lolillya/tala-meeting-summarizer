@@ -82,8 +82,8 @@ export function TranscriptTab({ meeting, segments, load, position, onSeek, onRet
             <p className="py-6 text-body text-fg-secondary">{segments.length === 0 ? 'Tala found no words in this meeting.' : `No lines match “${query.trim()}”.`}</p>
           ) : null}
           <ol>
-            {shown.map((s) => (
-              <li key={`${s.speaker}-${s.start_s}`} className="grid grid-cols-[4rem_5rem_minmax(0,1fr)] items-baseline gap-x-4 py-1 roomy:gap-x-6">
+            {shown.map((s, i) => (
+              <li key={`${i}-${s.speaker}-${s.start_s}`} className="grid grid-cols-[4rem_5rem_minmax(0,1fr)] items-baseline gap-x-4 py-1 roomy:gap-x-6">
                 <button
                   type="button"
                   aria-label={`Go to ${formatPosition(s.start_s)} in the audio`}

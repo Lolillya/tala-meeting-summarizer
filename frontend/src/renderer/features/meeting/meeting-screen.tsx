@@ -175,8 +175,8 @@ function Loaded({ api, meetingId, m, meeting, initialTab = 'summary', initialOve
         onOpenChange={setDeleteOpen}
         returnFocusTo={moreRef}
         onConfirm={async () => {
-          // Windows can't remove a file that is playing.
-          playback.pause()
+          // Windows can't remove a file that is open, even a paused one.
+          playback.release()
           const message = await m.remove()
           if (message === null) onDeleted()
           return message

@@ -1,9 +1,10 @@
 import type { MeetingApi } from '../meeting-api'
 import type { MeetingScenario } from '../meeting-scenarios'
-import type { AudioPlayback, ExportFormat, MeetingDetail, MeetingEditPatch, MeetingEvent, PlaybackState } from '../meeting-types'
+import type { AudioPlayback, ExportChoice, MeetingDetail, MeetingEditPatch, MeetingEvent, PlaybackState } from '../meeting-types'
 import type { MeetingStatus } from '../meetings-types'
 import { ApiError } from '../types'
-import { buildDetail, buildTranscript, countPeople, folderName, type DetailKind, type MeetingBase } from './fake-meeting-data'
+import { countPeople } from '../attendees'
+import { buildDetail, buildTranscript, folderName, type DetailKind, type MeetingBase } from './fake-meeting-data'
 
 /** The meeting every Meeting and Processing scenario opens. */
 export const SCENARIO_MEETING_ID = `mtg_${'0'.repeat(30)}99`
@@ -13,7 +14,7 @@ const PLAY_TICK_MS = 250
 const DESIGN_POSITION_S = 14 * 60 + 2
 const BUSY: ReadonlySet<MeetingStatus> = new Set(['recording', 'stopping', 'transcribing', 'writing_summary'])
 const NAMES = ['Maria Santos', 'Ken Ito', 'Priya Nair', 'Tomás Ruiz', 'Aisha Bello', 'Leo Park', 'Jonas Berg', 'Dana Cruz', 'Sam Okoye', 'Rin Sato', 'Eli Moreau', 'Ana Reyes']
-const EXT: Record<ExportFormat, string> = { md: 'md', docx: 'docx', txt: 'txt', pdf: 'pdf' }
+const EXT: Record<ExportChoice, string> = { md: 'md', docx: 'docx', txt: 'txt', pdf: 'pdf' }
 
 /** What a fake knows about a meeting that another fake (the list, or Processing) owns. */
 export interface DirectoryEntry {
@@ -125,6 +126,10 @@ export function createFakePlayback(durationS: number, startS = 0): AudioPlayback
           set({ position_s: durationS, playing: false })
         } else set({ position_s: position })
       }, PLAY_TICK_MS)
+    },
+    release() {
+      // No file to let go of: the clock just stops.
+      this.pause()
     },
     pause() {
       stop()
@@ -267,12 +272,12 @@ export function createFakeMeetingApi(scenario: MeetingScenario | 'auto', directo
       return { job_id }
     },
 
-    async exportMeeting(id, format) {
+    async exportMeeting(id, choice) {
       const detail = await load(id)
       // Contract section 4 (Export): md and docx need a summary, txt needs a transcript. PDF is made from the summary.
-      if (format !== 'txt') need(detail, 'summary')
+      if (choice !== 'txt') need(detail, 'summary')
       else need(detail, 'transcript')
-      return { file_name: `${folderName(detail.started_at, detail.title)}.${EXT[format]}` }
+      return { file_name: `${folderName(detail.started_at, detail.title)}.${EXT[choice]}` }
     },
 
     async saveExportToFolder(id) {
@@ -292,6 +297,11 @@ export function createFakeMeetingApi(scenario: MeetingScenario | 'auto', directo
     openPlayback(id, durationS) {
       const playback = createFakePlayback(durationS, owns(id) ? DESIGN_POSITION_S : 0)
       playbacks.add(playback)
+      const dispose = playback.dispose.bind(playback)
+      playback.dispose = () => {
+        playbacks.delete(playback)
+        dispose()
+      }
       return playback
     },
 

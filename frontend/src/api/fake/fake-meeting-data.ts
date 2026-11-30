@@ -2,6 +2,7 @@ import type { MeetingDetail, TranscriptSegment } from '../meeting-types'
 import type { MeetingStatus } from '../meetings-types'
 import type { MeetingError, TrackInfo } from '../processing-types'
 import type { Track } from '../types'
+import { countPeople } from '../attendees'
 
 /** What a fake needs to know about a meeting to build its detail. */
 export interface MeetingBase {
@@ -68,7 +69,6 @@ export function folderName(startedAt: string, title: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}${pad(d.getMinutes())} ${title}`
 }
 
-export const countPeople = (attendees: string): number => attendees.split(/[,\n]/).filter((n) => n.trim() !== '').length
 
 function tracks(base: MeetingBase): TrackInfo[] {
   const size = base.audio_bytes ?? Math.round(base.duration_s * BYTES_PER_SECOND)

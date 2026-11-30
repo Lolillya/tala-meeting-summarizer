@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ApiError, type ExportFormat, type MeetingApi, type MeetingDetail, type MeetingEditPatch, type MeetingEvent, type MeetingSettings, type TranscriptSegment } from '@api'
+import { ApiError, type ExportChoice, type MeetingApi, type MeetingDetail, type MeetingEditPatch, type MeetingEvent, type MeetingSettings, type TranscriptSegment } from '@api'
 import { hasTranscript, transcriptText } from './meeting-model'
 
 export type MeetingLoad = 'loading' | 'ready' | 'offline' | 'missing'
@@ -166,9 +166,9 @@ export function useMeeting(api: MeetingApi, meetingId: string) {
   }, [api, meetingId])
 
   const exportAs = useCallback(
-    async (format: ExportFormat) => {
+    async (choice: ExportChoice) => {
       try {
-        const saved = await api.exportMeeting(meetingId, format)
+        const saved = await api.exportMeeting(meetingId, choice)
         if (saved) setNotice({ tone: 'ok', text: `Saved ${saved.file_name}` })
       } catch (error) {
         setNotice({ tone: 'error', text: `Tala couldn't export this meeting. ${messageOf(error)}` })
@@ -189,13 +189,12 @@ export function useMeeting(api: MeetingApi, meetingId: string) {
   }, [api, meetingId])
 
   const openFolder = useCallback(async () => {
-    if (!meeting) return
     try {
-      await api.openFolder(meeting.folder_path)
+      await api.openFolder(meetingId)
     } catch {
       setNotice({ tone: 'error', text: "Tala couldn't open the folder. Open it from File Explorer instead." })
     }
-  }, [api, meeting])
+  }, [api, meetingId])
 
   const copy = useCallback(
     async (what: 'summary' | 'transcript') => {
