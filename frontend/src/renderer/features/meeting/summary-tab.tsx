@@ -104,7 +104,7 @@ function Failure({ meeting, busy, onTryAgain, onReadTranscript, onOpenSettings }
             <li>
               Confirm the API key shows as Found in{' '}
               {onOpenSettings ? (
-                <button type="button" className="rounded-sm text-(--color-accent-text) underline underline-offset-2" onClick={onOpenSettings}>
+                <button type="button" className="inline-flex min-h-8 items-center rounded-sm align-middle text-(--color-accent-text) underline underline-offset-2" onClick={onOpenSettings}>
                   Settings
                 </button>
               ) : (
