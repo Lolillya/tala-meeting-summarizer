@@ -152,4 +152,11 @@ describe('fake processing API: delete and the other fakes', () => {
     api = createFakeProcessingApi('processing-transcribing', undefined, NOW)
     expect(Object.keys(api).filter((k) => /summary/i.test(k))).toEqual([])
   })
+
+  it('opens a meeting once when two reads arrive together (StrictMode), so timers are not doubled', async () => {
+    api = createFakeProcessingApi('processing-transcribing-live', undefined, NOW)
+    const [a, b] = await Promise.all([api.getMeeting('mtg_1'), api.getMeeting('mtg_1')])
+    expect(a).toBe(b)
+    expect(vi.getTimerCount()).toBe(1)
+  })
 })

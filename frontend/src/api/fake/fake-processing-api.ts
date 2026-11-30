@@ -206,6 +206,8 @@ const RUNS_TO_THE_END = new Set<ProcessingScenario | 'auto'>(['processing-transc
  */
 export function createFakeProcessingApi(scenario: ProcessingScenario | 'auto', source?: MeetingSource, now: Date = new Date()): FakeProcessingApi {
   const entries = new Map<string, Entry>()
+  // One open per meeting, even when two reads arrive together (React StrictMode runs effects twice).
+  const opening = new Map<string, Promise<Entry>>()
   const jobs = new Map<string, Job>()
   const listeners = new Set<(event: ProcessingEvent) => void>()
   const timers = new Set<ReturnType<typeof setTimeout>>()
@@ -273,8 +275,14 @@ export function createFakeProcessingApi(scenario: ProcessingScenario | 'auto', s
     async getMeeting(id) {
       // A backend that isn't running looks like a failed network call, not an error body.
       if (scenario === 'processing-offline') throw new TypeError('Failed to fetch')
-      const entry = entries.get(id) ?? open(id, scenario === 'auto' ? await source?.find(id) : undefined)
-      return entry.meeting
+      const cached = entries.get(id)
+      if (cached) return cached.meeting
+      let pending = opening.get(id)
+      if (!pending) {
+        pending = (async () => open(id, scenario === 'auto' ? await source?.find(id) : undefined))()
+        opening.set(id, pending)
+      }
+      return (await pending).meeting
     },
 
     async getJob(id) {
