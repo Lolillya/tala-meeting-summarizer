@@ -1,7 +1,8 @@
 import '@testing-library/jest-dom/vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { MeetingListItem, MeetingsApi } from '@api'
+import type { MeetingListItem, MeetingsApi, MeetingUpdatedEvent } from '@api'
+import { act } from '@testing-library/react'
 import { MeetingsScreen } from './meetings-screen'
 
 const retryRow: MeetingListItem = {
@@ -14,21 +15,48 @@ const retryRow: MeetingListItem = {
   has_summary: false
 }
 
+function stub(status: MeetingListItem['status']) {
+  const listeners = new Set<(e: MeetingUpdatedEvent) => void>()
+  const api = {
+    listMeetings: vi.fn<MeetingsApi['listMeetings']>(async () => [{ ...retryRow, status }]),
+    requestSummary: vi.fn<MeetingsApi['requestSummary']>(async () => ({ job_id: 'job_1' })),
+    subscribeMeetings: vi.fn<MeetingsApi['subscribeMeetings']>((l) => {
+      listeners.add(l)
+      return () => listeners.delete(l)
+    })
+  }
+  const emit = (s: MeetingListItem['status']): void => listeners.forEach((l) => l({ type: 'meeting.updated', data: { meeting_id: 'mtg_1', status: s } }))
+  return { api, emit }
+}
+
 describe('Retry that fails fast', () => {
-  it('goes back to Retry once the next fetch says the meeting is still failed', async () => {
-    // The backend accepts the request, the job fails before the list is read again, so the status never changed.
-    const api = {
-      listMeetings: vi.fn<MeetingsApi['listMeetings']>(async () => [retryRow]),
-      requestSummary: vi.fn<MeetingsApi['requestSummary']>(async () => ({ job_id: 'job_1' })),
-      subscribeMeetings: vi.fn<MeetingsApi['subscribeMeetings']>(() => () => undefined)
-    }
+  it('goes back to Retry when the backend says the meeting is Summary failed again', async () => {
+    // A fast failure sends writing_summary, then summary_failed.
+    const { api, emit } = stub('summary_failed')
     const user = userEvent.setup()
     render(<MeetingsScreen api={api} onNewRecording={() => undefined} />)
     await user.click(await screen.findByRole('button', { name: 'Retry: Vendor call' }))
     expect(api.requestSummary).toHaveBeenCalledTimes(1)
-    // The row is not stuck on "Writing summary": the button comes back and the pill says Summary failed.
+    act(() => emit('writing_summary'))
+    expect(screen.queryByRole('button', { name: 'Retry: Vendor call' })).not.toBeInTheDocument()
+    act(() => emit('summary_failed'))
     expect(await screen.findByRole('button', { name: 'Retry: Vendor call' })).toBeEnabled()
     expect(screen.getByText('Summary failed')).toBeInTheDocument()
     expect(screen.queryByText('Writing summary')).not.toBeInTheDocument()
+  })
+})
+
+describe('Write summary while the job has not started', () => {
+  it('keeps the row on Writing summary after the 202 even when the list still says Transcript ready, until an event says otherwise', async () => {
+    // The backend sets writing_summary only when the job runs; a queued meeting keeps its status.
+    const { api, emit } = stub('transcript_ready')
+    const user = userEvent.setup()
+    render(<MeetingsScreen api={api} onNewRecording={() => undefined} />)
+    await user.click(await screen.findByRole('button', { name: 'Write summary: Vendor call' }))
+    await waitFor(() => expect(api.listMeetings.mock.calls.length).toBeGreaterThan(1))
+    expect(screen.getByText('Writing summary')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Write summary: Vendor call' })).not.toBeInTheDocument()
+    act(() => emit('done'))
+    expect(await screen.findByRole('button', { name: 'Write summary: Vendor call' })).toBeInTheDocument()
   })
 })

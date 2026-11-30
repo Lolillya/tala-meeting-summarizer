@@ -9,14 +9,14 @@ export function useMeetings(api: MeetingsApi, initialQuery = '') {
   const [fetched, setFetched] = useState<MeetingListItem[] | null>(null)
   // Meetings whose summary was just requested, with the status they had. They show as writing a summary
   // until the list says something else, so Write summary can't be pressed a second time.
-  // `settledAfter` is set once the request has been answered: the first fetch that starts after that
-  // shows the truth, even if a fast failure left the meeting in the same status it had.
-  const [requested, setRequested] = useState<ReadonlyMap<string, { was: MeetingStatus; settledAfter: number | null }>>(new Map())
+  // The entry goes when the backend says the meeting moved on (a `meeting.updated` with another status than
+  // Writing summary, which also covers a fast failure) or when the request is refused. A fetch alone can't clear it:
+  // the backend only sets Writing summary once the job runs, so the first reload may still show the old status.
+  const [requested, setRequested] = useState<ReadonlyMap<string, MeetingStatus>>(new Map())
   const [offline, setOffline] = useState(false)
   const [reloads, setReloads] = useState(0)
   const [actionError, setActionError] = useState<string | null>(null)
   const fetchedQuery = useRef(initialQuery)
-  const fetchCount = useRef(0)
 
   // Only typing waits a moment. The first fetch and a refresh (reload, meeting.updated) go at once.
   useEffect(() => {
@@ -24,16 +24,13 @@ export function useMeetings(api: MeetingsApi, initialQuery = '') {
     const wait = query === fetchedQuery.current ? 0 : SEARCH_DEBOUNCE_MS
     const id = setTimeout(() => {
       fetchedQuery.current = query
-      const fetchNo = ++fetchCount.current
       api.listMeetings({ q: query.trim() || undefined }).then(
         (list) => {
           if (cancelled) return
           setFetched(list)
           setOffline(false)
           setRequested((r) => {
-            const stillWaiting = new Map(
-              [...r].filter(([meetingId, e]) => !(e.settledAfter !== null && fetchNo > e.settledAfter) && list.find((m) => m.id === meetingId)?.status === e.was)
-            )
+            const stillWaiting = new Map([...r].filter(([meetingId, was]) => list.find((m) => m.id === meetingId)?.status === was))
             return stillWaiting.size === r.size ? r : stillWaiting
           })
         },
@@ -48,8 +45,22 @@ export function useMeetings(api: MeetingsApi, initialQuery = '') {
     }
   }, [api, query, reloads])
 
-  // The backend says a meeting changed: fetch the list again.
-  useEffect(() => api.subscribeMeetings(() => setReloads((n) => n + 1)), [api])
+  // The backend says a meeting changed: fetch the list again, and let go of a row it has moved on from.
+  useEffect(
+    () =>
+      api.subscribeMeetings((event) => {
+        if (event.data.status !== 'writing_summary') {
+          setRequested((r) => {
+            if (!r.has(event.data.meeting_id)) return r
+            const next = new Map(r)
+            next.delete(event.data.meeting_id)
+            return next
+          })
+        }
+        setReloads((n) => n + 1)
+      }),
+    [api]
+  )
 
   const reload = useCallback(() => setReloads((n) => n + 1), [])
 
@@ -60,13 +71,9 @@ export function useMeetings(api: MeetingsApi, initialQuery = '') {
       if (!row || requested.has(id)) return
       setActionError(null)
       // Show the row as writing at once, so a second press has no button to land on.
-      setRequested((r) => new Map(r).set(id, { was: row.status, settledAfter: null }))
+      setRequested((r) => new Map(r).set(id, row.status))
       try {
         await api.requestSummary(id)
-        setRequested((r) => {
-          const entry = r.get(id)
-          return entry ? new Map(r).set(id, { ...entry, settledAfter: fetchCount.current }) : r
-        })
         setReloads((n) => n + 1)
       } catch (error) {
         setRequested((r) => {
