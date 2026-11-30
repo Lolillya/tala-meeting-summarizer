@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Settings, SettingsApi, SettingsOptions, SettingsPatch } from '@api'
 import { saveErrors, validatePatch, type FieldErrors, type SettingsField } from './settings-model'
 
@@ -14,6 +14,11 @@ export function useSettings(api: SettingsApi) {
   const [errors, setErrors] = useState<FieldErrors>({})
   const [saved, setSaved] = useState(false)
   const [reloads, setReloads] = useState(0)
+  // Saves go one after another, so a slow reply can't land after a newer one and put a stale value back.
+  const queue = useRef<Promise<unknown>>(Promise.resolve())
+  // The same change asked for twice in a row (Enter, then Tab) is one save. Only the save at the end of the queue can
+  // be joined: A, then B, then A again must end on A, so the second A is a new save.
+  const last = useRef<{ key: string; result: Promise<boolean> } | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -45,23 +50,36 @@ export function useSettings(api: SettingsApi) {
 
   /** Saves one change. A failed save changes nothing on screen except the reason; what the user typed stays. */
   const save = useCallback(
-    async (patch: SettingsPatch): Promise<boolean> => {
+    (patch: SettingsPatch): Promise<boolean> => {
       const field = Object.keys(patch)[0] as SettingsField
-      setSaved(false)
-      const invalid = validatePatch(patch)
-      if (Object.keys(invalid).length > 0) {
-        setErrors((e) => ({ ...e, ...invalid }))
-        return false
+      const run = async (): Promise<boolean> => {
+        setSaved(false)
+        const invalid = validatePatch(patch)
+        if (Object.keys(invalid).length > 0) {
+          setErrors((e) => ({ ...e, ...invalid }))
+          return false
+        }
+        setErrors((e) => ({ ...e, [field]: undefined }))
+        try {
+          setSettings(await api.patchSettings(patch))
+          setSaved(true)
+          return true
+        } catch (error) {
+          setErrors((e) => ({ ...e, ...saveErrors(error, field) }))
+          return false
+        }
       }
-      setErrors((e) => ({ ...e, [field]: undefined }))
-      try {
-        setSettings(await api.patchSettings(patch))
-        setSaved(true)
-        return true
-      } catch (error) {
-        setErrors((e) => ({ ...e, ...saveErrors(error, field) }))
-        return false
-      }
+      const key = JSON.stringify(patch)
+      if (last.current?.key === key) return last.current.result
+      // `run` never rejects, so the chain never breaks.
+      const result = queue.current.then(run)
+      queue.current = result
+      last.current = { key, result }
+      // Once it has settled there is nothing to join: a retry after a failure must really send.
+      void result.then(() => {
+        if (last.current?.result === result) last.current = null
+      })
+      return result
     },
     [api]
   )

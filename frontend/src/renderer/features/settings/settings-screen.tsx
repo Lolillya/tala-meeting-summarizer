@@ -22,7 +22,7 @@ interface SettingsScreenProps {
 
 function Section({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   return (
-    <section aria-label={title} className="grid gap-x-6 gap-y-3 border-t py-5 first:border-t-0 sm:grid-cols-[18rem_minmax(0,1fr)]">
+    <section aria-label={title} className="grid gap-x-6 gap-y-3 border-t py-5 first:border-t-0 grid-cols-[calc(var(--spacing)*72)_minmax(0,1fr)]">
       <div>
         <h2 className="text-h3">{title}</h2>
         <p className="mt-1 max-w-60 text-body-sm text-fg-secondary">{description}</p>
@@ -103,6 +103,8 @@ export function SettingsScreen({ api, theme, onThemeChange }: SettingsScreenProp
   const s = useSettings(api)
   // What is typed in a text field, until it is saved. A failed save leaves it here.
   const [drafts, setDrafts] = useState<Partial<Record<'your_name' | 'output_folder', string>>>({})
+  // The text of each field that has a save on its way, until it lands.
+  const [pending, setPending] = useState<Partial<Record<'your_name' | 'output_folder', string>>>({})
   const folderInput = useRef<HTMLInputElement>(null)
   const ids = { name: useId(), nameHint: useId(), nameError: useId(), theme: useId(), whisper: useId(), whisperError: useId(), language: useId(), languageError: useId(), claude: useId(), claudeError: useId(), folder: useId(), folderError: useId() }
 
@@ -127,17 +129,31 @@ export function SettingsScreen({ api, theme, onThemeChange }: SettingsScreenProp
   const { settings, options } = s
   if (!settings || !options) return <div className="h-full" aria-busy="true" />
 
-  const dropDraft = (field: 'your_name' | 'output_folder'): void =>
+  // The draft goes only when it is still what was sent: letters typed during a save stay.
+  const dropDraft = (field: 'your_name' | 'output_folder', sent?: string): void =>
     setDrafts((d) => {
+      if (sent !== undefined && d[field] !== sent) return d
       const next = { ...d }
       delete next[field]
       return next
     })
   const commitText = (field: 'your_name' | 'output_folder'): void => {
     const draft = drafts[field]
-    if (draft === undefined || draft === settings[field]) return dropDraft(field)
+    if (draft === undefined) return
+    const queued = pending[field]
+    // While a save is on its way, the value to compare with is the one queued last, not the old saved one.
+    if (queued === undefined && draft === settings[field]) return dropDraft(field)
+    // Enter and then Tab commit the same text: it is already on its way, and the draft goes when the save lands.
+    if (draft === queued) return
+    setPending((p) => ({ ...p, [field]: draft }))
     void s.save({ [field]: draft }).then((ok) => {
-      if (ok) dropDraft(field)
+      setPending((p) => {
+        if (p[field] !== draft) return p
+        const next = { ...p }
+        delete next[field]
+        return next
+      })
+      if (ok) dropDraft(field, draft)
     })
   }
   const textProps = (field: 'your_name' | 'output_folder') => ({
@@ -212,7 +228,7 @@ export function SettingsScreen({ api, theme, onThemeChange }: SettingsScreenProp
           </Section>
 
           <Section title="Transcription" description="Runs on this PC with Whisper. Larger models are more accurate but slower.">
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className="grid grid-cols-2 gap-4">
               <div className="min-w-0">
                 <Label htmlFor={ids.whisper}>Whisper model</Label>
                 <Select value={settings.whisper_model} onValueChange={(value) => void s.save({ whisper_model: value })}>
