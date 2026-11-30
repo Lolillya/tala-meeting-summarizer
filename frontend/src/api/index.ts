@@ -23,3 +23,17 @@ export {
 } from './meeting-scenarios'
 export { createFakeMeetingApi, createFakePlayback, SCENARIO_MEETING_ID, type DirectoryEntry, type FakeMeetingApi, type MeetingDirectory } from './fake/fake-meeting-api'
 export { attendeeNames, countPeople } from './attendees'
+export type { SettingsApi } from './settings-api'
+export * from './settings-types'
+export {
+  FIRST_RUN_SCENARIOS,
+  FIRST_RUN_STEP,
+  SETTINGS_SCENARIOS,
+  isFirstRunScenario,
+  isSettingsScenario,
+  type FirstRunScenario,
+  type FirstRunStep,
+  type SettingsApiScenario,
+  type SettingsScenario
+} from './settings-scenarios'
+export { createFakeSettingsApi, type FakeSettingsApi } from './fake/fake-settings-api'
