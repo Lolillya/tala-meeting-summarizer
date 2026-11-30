@@ -38,7 +38,7 @@ describe('fake settings API: settings', () => {
     make()
     expect(await fieldsOf(api.patchSettings({ your_name: '   ' }))).toEqual({ your_name: 'Enter a name between 1 and 60 characters.' })
     expect(await fieldsOf(api.patchSettings({ your_name: 'x'.repeat(61) }))).toHaveProperty('your_name')
-    expect(await fieldsOf(api.patchSettings({ output_folder: 'Documents' }))).toEqual({ output_folder: "Tala can't save to this folder. Pick another one." })
+    expect(await fieldsOf(api.patchSettings({ output_folder: 'Documents' }))).toEqual({ output_folder: "Tala needs a full folder path, like C:\\Users\\you\\Documents." })
     expect(await fieldsOf(api.patchSettings({ whisper_model: 'huge' }))).toHaveProperty('whisper_model')
     expect(await fieldsOf(api.patchSettings({ claude_model: 'gpt' }))).toHaveProperty('claude_model')
     expect(await fieldsOf(api.patchSettings({ language: 'xx' }))).toHaveProperty('language')

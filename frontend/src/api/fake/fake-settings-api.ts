@@ -124,7 +124,7 @@ export function createFakeSettingsApi(scenario: SettingsApiScenario = 'settings'
         if (name.length < 1 || name.length > 60) fields['your_name'] = 'Enter a name between 1 and 60 characters.'
       }
       if (patch.output_folder !== undefined && !/^[A-Za-z]:\\/.test(patch.output_folder.trim())) {
-        fields['output_folder'] = "Tala can't save to this folder. Pick another one."
+        fields['output_folder'] = "Tala needs a full folder path, like C:\\Users\\you\\Documents."
       }
       if (patch.whisper_model !== undefined && !options.whisper_models.some((m) => m.name === patch.whisper_model)) fields['whisper_model'] = 'Pick one of the models in the list.'
       if (patch.claude_model !== undefined && !options.claude_models.some((m) => m.id === patch.claude_model)) fields['claude_model'] = 'Pick one of the models in the list.'

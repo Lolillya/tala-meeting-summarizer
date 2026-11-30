@@ -5,29 +5,39 @@ export type FieldErrors = Partial<Record<SettingsField, string>>
 
 export const NAME_MAX = 60
 export const NAME_ERROR = `Enter a name between 1 and ${NAME_MAX} characters.`
-export const FOLDER_ERROR = "Tala can't save to this folder. Pick another one."
+export const FOLDER_ERROR = "Tala needs a full folder path, like C:\\Users\\you\\Documents."
 const OFFLINE_ERROR = "Tala isn't responding, so your change wasn't saved. Close Tala and open it again."
 
-/** The same checks the backend makes, so an obvious mistake never needs a round trip. The backend still has the last word. */
+/**
+ * The same checks the backend makes, so an obvious mistake never needs a round trip. The backend still has the last word.
+ * The folder check is a convenience, not a security boundary: the backend must refuse UNC paths (\\host\share) and
+ * device paths (\\?\ and \\.\). Phase 5's folder picker IPC returns only what `dialog.showOpenDialog` gives in main.
+ */
 export function validatePatch(patch: SettingsPatch): FieldErrors {
   const errors: FieldErrors = {}
   if (patch.your_name !== undefined) {
     const length = patch.your_name.trim().length
     if (length < 1 || length > NAME_MAX) errors.your_name = NAME_ERROR
   }
-  if (patch.output_folder !== undefined && !/^([A-Za-z]:[\\/]|\\\\)/.test(patch.output_folder.trim())) errors.output_folder = FOLDER_ERROR
+  if (patch.output_folder !== undefined && !/^[A-Za-z]:[\\/]/.test(patch.output_folder.trim())) errors.output_folder = FOLDER_ERROR
   return errors
 }
 
-/** What a failed save says, and under which field. A reply with field reasons is shown field by field; anything else under `field`. */
-export function saveErrors(error: unknown, field: SettingsField): FieldErrors {
-  if (!(error instanceof ApiError)) return { [field]: OFFLINE_ERROR }
+/** What a failed save says: reasons per field when the backend gives them, otherwise one message that belongs to no field. */
+export function saveFailure(error: unknown): { fields: FieldErrors; message: string | null } {
+  if (!(error instanceof ApiError)) return { fields: {}, message: OFFLINE_ERROR }
   const fields = error.details['fields']
   if (error.code === 'VALIDATION_ERROR' && fields && typeof fields === 'object') {
     const reasons = Object.entries(fields).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
-    if (reasons.length > 0) return Object.fromEntries(reasons)
+    if (reasons.length > 0) return { fields: Object.fromEntries(reasons), message: null }
   }
-  return { [field]: error.message }
+  return { fields: {}, message: error.message }
+}
+
+/** The same, for one field that was saved on its own: a message with no field goes under that field. */
+export function saveErrors(error: unknown, field: SettingsField): FieldErrors {
+  const { fields, message } = saveFailure(error)
+  return message === null ? fields : { [field]: message }
 }
 
 export function formatMb(sizeMb: number): string {

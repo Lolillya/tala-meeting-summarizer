@@ -71,7 +71,7 @@ describe('First run', () => {
     await user.clear(folder)
     await user.type(folder, 'Documents')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent("Tala can't save to this folder. Pick another one.")
+    expect(await screen.findByRole('alert')).toHaveTextContent("Tala needs a full folder path, like C:\\Users\\you\\Documents.")
     expect(folder).toHaveValue('Documents')
     expect(name).toHaveValue('Ana')
   })

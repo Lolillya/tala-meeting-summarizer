@@ -106,7 +106,7 @@ describe('Settings', () => {
     const folder = await screen.findByLabelText('Folder')
     await user.clear(folder)
     await user.type(folder, 'Documents{Enter}')
-    expect(await screen.findByRole('alert')).toHaveTextContent("Tala can't save to this folder. Pick another one.")
+    expect(await screen.findByRole('alert')).toHaveTextContent("Tala needs a full folder path, like C:\\Users\\you\\Documents.")
     expect(folder).toHaveValue('Documents')
     await expect(api.getSettings()).resolves.toMatchObject({ output_folder: 'C:\\Users\\maria\\Documents\\Meeting Notes' })
   })
