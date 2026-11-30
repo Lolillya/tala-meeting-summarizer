@@ -43,11 +43,12 @@ for (const [scenario, file, text] of FRAMES) {
   }
 }
 
-test('Try again on a failed transcription starts it again and ends on the placeholder, with no summary', async () => {
+test('Try again on a failed transcription starts it again and ends on the Meeting screen at Transcript ready, with no summary written', async () => {
   t = await launch('processing-failed')
   await t.page.getByRole('button', { name: 'Try again' }).click()
   await expect(t.page.getByText(/Transcribing/).first()).toBeVisible()
-  await expect(t.page.getByRole('heading', { level: 1, name: 'Meeting' })).toBeVisible({ timeout: 20_000 })
+  await expect(t.page.getByRole('button', { name: 'Generate summary' })).toBeVisible({ timeout: 20_000 })
+  await expect(t.page.getByRole('status', { name: 'Meeting status' })).toHaveText(/Transcript ready/)
   await expect(t.page.getByText(/Writing summary/)).toHaveCount(0)
 })
 
@@ -60,12 +61,13 @@ test('Stop on the Record screen opens Processing for that meeting, transcribing 
   expect(t.errors).toEqual([])
 })
 
-test('A Meetings row in a processing state opens Processing, and a finished one opens the placeholder', async () => {
+test('A Meetings row in a processing state opens Processing, and a finished one opens the Meeting screen', async () => {
   t = await launch('meetings')
   await t.page.getByRole('button', { name: 'Budget check-in' }).click()
   await expect(t.page.getByText('Writing summary').first()).toBeVisible()
   await expect(t.page.getByRole('button', { name: 'Back to meetings' })).toBeVisible()
   await t.page.getByRole('button', { name: 'Back to meetings' }).click()
   await t.page.getByRole('button', { name: 'Sprint planning' }).click()
-  await expect(t.page.getByRole('heading', { level: 1, name: 'Meeting' })).toBeVisible()
+  await expect(t.page.getByRole('heading', { level: 1, name: 'Sprint planning' })).toBeVisible()
+  await expect(t.page.getByRole('status', { name: 'Meeting status' })).toHaveText(/Done/)
 })

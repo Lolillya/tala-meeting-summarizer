@@ -1,24 +1,33 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   createFakeApi,
+  countPeople,
+  createFakeMeetingApi,
   createFakeMeetingsApi,
   createFakeProcessingApi,
   INITIAL_QUERY,
+  isMeetingScenario,
   isMeetingsScenario,
   isProcessingScenario,
+  MEETING_SCENARIOS,
   MEETINGS_SCENARIOS,
   parseScenario,
   PROCESSING_SCENARIOS,
+  SCENARIO_MEETING_ID,
+  SCENARIO_OVERLAY,
+  SCENARIO_TAB,
   SCENARIOS,
+  type FakeMeetingApi,
   type FakeMeetingsApi,
   type FakeProcessingApi,
   type FakeTalaApi,
+  type MeetingDirectory,
   type MeetingSource,
   type MeetingsScenario
 } from '@api'
 import { AppShell, type View } from '@/components/app-shell'
 import { DevPanel } from '@/components/dev-panel'
-import { MeetingPlaceholder } from '@/features/meeting/meeting-placeholder'
+import { MeetingScreen } from '@/features/meeting/meeting-screen'
 import { MeetingsScreen } from '@/features/meetings/meetings-screen'
 import { ProcessingScreen } from '@/features/processing/processing-screen'
 import type { StoppedHandler } from '@/features/record/use-recorder'
@@ -26,26 +35,29 @@ import { RecordScreen } from '@/features/record/record-screen'
 import { routeForRow, type Route } from '@/lib/routes'
 import { applyTheme, isThemePreference, readStoredTheme, type ThemePreference } from '@/lib/theme'
 
-const ALL_SCENARIOS = [...SCENARIOS, ...MEETINGS_SCENARIOS, ...PROCESSING_SCENARIOS]
-
-/** The meeting every Processing scenario opens. */
-const SCENARIO_MEETING_ID = `mtg_${'0'.repeat(30)}99`
+const ALL_SCENARIOS = [...SCENARIOS, ...MEETINGS_SCENARIOS, ...PROCESSING_SCENARIOS, ...MEETING_SCENARIOS]
 
 interface Fakes {
   record: FakeTalaApi
   meetings: FakeMeetingsApi
   processing: FakeProcessingApi
+  meeting: FakeMeetingApi
 }
+
+const isScenarioOfOtherScreen = (scenario: string): boolean => isMeetingsScenario(scenario) || isProcessingScenario(scenario) || isMeetingScenario(scenario)
 
 // Phase 5 swaps the fakes for the HTTP client behind the same interfaces.
 function createFakes(scenario: string): Fakes {
-  // A Meetings or Processing scenario leaves Record on "ready", and a Record scenario leaves Meetings on the design list.
-  const record = createFakeApi(isMeetingsScenario(scenario) || isProcessingScenario(scenario) ? 'ready' : parseScenario(scenario))
+  // A Meetings, Processing or Meeting scenario leaves Record on "ready", and a Record scenario leaves Meetings on the design list.
+  const record = createFakeApi(isScenarioOfOtherScreen(scenario) ? 'ready' : parseScenario(scenario))
   const meetings = createFakeMeetingsApi(isMeetingsScenario(scenario) ? scenario : 'meetings')
   // Processing follows the list (and Record, for a meeting that was just recorded), unless a scenario fixes its state.
   const source: MeetingSource = {
     async find(id) {
       try {
+        // A Meeting scenario's meeting is known to the Meeting fake.
+        const scenarioMeeting = meeting.known(id)
+        if (scenarioMeeting) return scenarioMeeting
         // Record first: a meeting that was just recorded is newer than any list row (the fakes' ids can collide).
         const recorded = await record.getMeeting(id).catch(() => undefined)
         if (!recorded) {
@@ -68,7 +80,32 @@ function createFakes(scenario: string): Fakes {
     }
   }
   const processing = createFakeProcessingApi(isProcessingScenario(scenario) ? scenario : 'auto', source)
-  return { record, meetings, processing }
+  // The Meeting screen shows a meeting in the status the list or Processing give it, and Generate summary reaches whoever owns that status.
+  const directory: MeetingDirectory = {
+    async find(id) {
+      const recorded = await record.getMeeting(id).catch(() => undefined)
+      // A meeting just recorded, or the one a Processing scenario opens, lives in the Processing fake.
+      if (recorded || id === SCENARIO_MEETING_ID) {
+        const p = await processing.getMeeting(id).catch(() => undefined)
+        return p && { title: p.title, started_at: p.started_at, duration_s: p.duration_s, attendees: p.attendees, attendee_count: countPeople(p.attendees), status: p.status }
+      }
+      const row = (await meetings.listMeetings()).find((m) => m.id === id)
+      return row && { title: row.title, started_at: row.started_at, duration_s: row.duration_s, attendee_count: row.attendee_count, status: row.status }
+    },
+    async requestSummary(id) {
+      const recorded = await record.getMeeting(id).catch(() => undefined)
+      if (recorded || id === SCENARIO_MEETING_ID) processing.startSummary(id)
+      else await meetings.requestSummary(id)
+    },
+    async update(id, patch) {
+      meetings.update(id, patch)
+    },
+    async remove(id) {
+      meetings.remove(id)
+    }
+  }
+  const meeting = createFakeMeetingApi(isMeetingScenario(scenario) ? scenario : 'auto', directory)
+  return { record, meetings, processing, meeting }
 }
 
 function useFakeApis(scenario: string): Fakes | null {
@@ -81,6 +118,7 @@ function useFakeApis(scenario: string): Fakes | null {
       next.record.dispose()
       next.meetings.dispose()
       next.processing.dispose()
+      next.meeting.dispose()
       setApis(null)
     }
   }, [scenario])
@@ -88,11 +126,12 @@ function useFakeApis(scenario: string): Fakes | null {
 }
 
 function initialScenario(raw: string | null): string {
-  return isMeetingsScenario(raw) || isProcessingScenario(raw) ? raw : parseScenario(raw)
+  return isMeetingsScenario(raw) || isProcessingScenario(raw) || isMeetingScenario(raw) ? raw : parseScenario(raw)
 }
 
 function routeFor(scenario: string): Route {
   if (isProcessingScenario(scenario)) return { name: 'processing', id: SCENARIO_MEETING_ID, diskFull: scenario === 'processing-transcribing-disk-full' }
+  if (isMeetingScenario(scenario)) return { name: 'meeting', id: SCENARIO_MEETING_ID, tab: SCENARIO_TAB[scenario], overlay: SCENARIO_OVERLAY[scenario] }
   return { name: isMeetingsScenario(scenario) ? 'meetings' : 'record' }
 }
 
@@ -108,7 +147,7 @@ export function App() {
 
   useEffect(() => applyTheme(theme), [theme])
   useEffect(() => {
-    if (scenario === 'recording-960x600' || scenario === 'meetings-960x600') void window.tala?.devResize(960, 600)
+    if (scenario === 'recording-960x600' || scenario === 'meetings-960x600' || scenario === 'meeting-summary-960x600') void window.tala?.devResize(960, 600)
   }, [scenario])
 
   const changeScenario = (next: string): void => {
@@ -119,9 +158,11 @@ export function App() {
   const toMeetings = useCallback(() => setRoute({ name: 'meetings' }), [])
   const toRecord = useCallback(() => setRoute({ name: 'record' }), [])
   const openMeeting = useCallback((id: string) => setRoute({ name: 'meeting', id }), [])
-  // After Stop, once the audio is saved, Tala moves on to transcribing it.
-  // Meetings whose recording stopped because the disk was full, so the alert shows whenever Processing opens for them.
   const diskFullIds = useRef(new Set<string>())
+  // Tala is working on the meeting (a summary after Generate summary, say): that's the Processing screen.
+  const openProcessingFor = useCallback((id: string) => setRoute({ name: 'processing', id, diskFull: diskFullIds.current.has(id) }), [])
+  // After Stop, once the audio is saved, Tala moves on to transcribing it.
+  // Meetings whose recording stopped because the disk was full (diskFullIds), so the alert shows whenever Processing opens for them.
   const openProcessing = useCallback<StoppedHandler>((id, reason, { navigate }) => {
     if (reason === 'disk_full') diskFullIds.current.add(id)
     if (navigate) setRoute({ name: 'processing', id, diskFull: diskFullIds.current.has(id) })
@@ -161,7 +202,18 @@ export function App() {
               onDeleted={toMeetings}
             />
           ) : null}
-          {route.name === 'meeting' ? <MeetingPlaceholder onBack={toMeetings} /> : null}
+          {route.name === 'meeting' ? (
+            <MeetingScreen
+              key={route.id}
+              api={apis.meeting}
+              meetingId={route.id}
+              initialTab={route.tab}
+              initialOverlay={route.overlay}
+              onBack={toMeetings}
+              onDeleted={toMeetings}
+              onOpenProcessing={openProcessingFor}
+            />
+          ) : null}
         </>
       ) : null}
       {import.meta.env.DEV ? <DevPanel scenario={scenario} scenarios={ALL_SCENARIOS} theme={theme} onScenario={changeScenario} onTheme={setTheme} /> : null}
