@@ -8,7 +8,10 @@ import type { Devices, Status } from './types'
  * answers with an error body, and with a plain `Error` when it can't be reached.
  */
 export interface SettingsApi {
-  /** GET /settings */
+  /**
+   * GET /settings. Phase 5: the real client copies only the six `Settings` fields out of the reply, so a stray
+   * backend field can never reach state, logs or storage.
+   */
   getSettings(): Promise<Settings>
   /** PATCH /settings: resolves with the full updated object. VALIDATION_ERROR carries `details.fields`. */
   patchSettings(patch: SettingsPatch): Promise<Settings>
