@@ -1,8 +1,11 @@
+import { stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, protocol, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, Notification, protocol, session, shell } from 'electron'
 import type { BackendState } from '../shared/backend-state'
 import { createBackend } from './backend'
+import { createFileHandlers } from './files'
+import { renderSummaryPdf } from './print'
 import { APP_ORIGIN, backendDisabled, isAppUrl as isAppUrlIn, resolveAppFile, spawnPlan } from './backend-logic'
 
 // The page loads from app://tala, not file://: a file page sends "Origin: null", which the backend refuses on purpose.
@@ -30,6 +33,11 @@ const backend = createBackend(
   }
 )
 
+// The app's own window. The hidden PDF window is never this one.
+let mainWindow: BrowserWindow | null = null
+const FORMAT_NAMES: Record<string, string> = { md: 'Markdown', docx: 'Word document', txt: 'Text file', pdf: 'PDF' }
+const shownNotifications = new Set<Notification>() // held until closed, or Windows drops the click
+
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     title: 'Tala',
@@ -42,6 +50,10 @@ function createWindow(): BrowserWindow {
     show: false,
     autoHideMenuBar: true,
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true }
+  })
+  mainWindow = win
+  win.on('closed', () => {
+    if (mainWindow === win) mainWindow = null
   })
   win.once('ready-to-show', () => win.show())
   // Closing the window is a quit, so the "Tala is recording" question runs while the window still exists.
@@ -89,6 +101,55 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionCheckHandler((_webContents, permission, _origin, details) => allowed(permission, details.requestingUrl))
 
   const fromApp = (senderUrl: string | undefined): boolean => isAppUrl(senderUrl ?? '')
+
+  // Files and folders. Main holds the token and does the backend calls; the renderer sends a meeting id, never a path.
+  const files = createFileHandlers({
+    connection: () => {
+      const s = backend.state()
+      return s.state === 'ready' ? { baseUrl: s.baseUrl, token: s.token } : null
+    },
+    fetchFn: fetch,
+    showSave: async ({ defaultName, format }) => {
+      const options = { defaultPath: join(app.getPath('documents'), defaultName), filters: [{ name: FORMAT_NAMES[format] ?? 'File', extensions: [format] }] }
+      const { canceled, filePath } = await (mainWindow ? dialog.showSaveDialog(mainWindow, options) : dialog.showSaveDialog(options))
+      return canceled || !filePath ? null : filePath
+    },
+    showOpenFolder: async () => {
+      const options = { properties: ['openDirectory' as const, 'createDirectory' as const] }
+      const { canceled, filePaths } = await (mainWindow ? dialog.showOpenDialog(mainWindow, options) : dialog.showOpenDialog(options))
+      return canceled ? null : (filePaths[0] ?? null)
+    },
+    writeFile: (path, data) => writeFile(path, data),
+    isDirectory: (path) => stat(path).then((s) => s.isDirectory(), () => false),
+    openPath: (path) => shell.openPath(path),
+    renderPdf: (id) => renderSummaryPdf(devUrl ?? `${APP_ORIGIN}/index.html`, id),
+    isWindowFocused: () => mainWindow?.isFocused() ?? false,
+    showNotification: ({ title, body }, onClick) => {
+      if (!Notification.isSupported()) return
+      const n = new Notification({ title, body })
+      shownNotifications.add(n)
+      n.on('click', onClick)
+      n.on('close', () => shownNotifications.delete(n))
+      n.show()
+    },
+    focusMeeting: (id) => {
+      if (!mainWindow) return
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.show()
+      mainWindow.focus()
+      mainWindow.webContents.send('tala:open-meeting', id)
+    }
+  })
+  const fileChannels = {
+    'tala:export': files.exportMeeting,
+    'tala:export-pdf': files.exportPdf,
+    'tala:open-folder': files.openFolder,
+    'tala:pick-folder': files.pickFolder,
+    'tala:notify': files.notify
+  }
+  for (const [channel, handler] of Object.entries(fileChannels)) {
+    ipcMain.handle(channel, (e, arg: unknown) => (fromApp(e.senderFrame?.url) ? handler(arg) : undefined))
+  }
 
   ipcMain.handle('tala:open-settings-page', (e, page: unknown) => {
     if (fromApp(e.senderFrame?.url) && typeof page === 'string' && SETTINGS_PAGES.has(page)) return shell.openExternal(page)
