@@ -92,6 +92,12 @@ The dark theme uses `[data-theme="dark"]`. Tailwind v4 needs `@custom-variant da
 
     That's one `execute` call.
 
+- **Start-up screens (2026-12-01):** a `Start-up` flow is the first row of both screen sections (38 frames per theme now).
+  - **Start-up · Starting:** title bar only (no sidebar: nothing works yet), the two-lane mark at 40 px, "Tala is starting…" in `text/primary` (not indigo), "This can take up to a minute the first time.", and a 240 px indeterminate Progress bar. The bar carries the indigo "Tala at work"; the heading stays ink.
+  - **Start-up · Not ready:** the same mark position, "Tala isn't ready", the reason in `body-lg`, the safe note as a `bg/subtle` note with the hard-drive icon, then Try again (primary, rotate-cw) and Quit (secondary).
+  - Both stacks start at the same top offset (a 216 px spacer under the title bar), so the mark doesn't jump when Starting turns into Not ready.
+- **Checkbox `disabled` state (2026-12-01):** box `bg/subtle` with the `border/input` outline (3:1), label `text/disabled`. Added for the post-MVP "Look up Jira and Confluence" checkbox; not used by MVP screens yet.
+- **`Later: Atlassian connector` (2026-12-01):** a fourth root section below the dark one, with a warning badge "Post-MVP: don't build before Phase 6 is done". It holds light and dark rows (10 frames each); dark ones are copies with `theme: {mode: "dark"}`, kept by hand, not by the regenerate recipe. Exports are in `docs/designs/post-mvp/`. When regenerating the dark screens, leave this section alone, but move it down if the dark section grows.
 - 17 light-mode frames at 1280×800: Record (ready, recording, no computer audio), Processing (transcribing, writing minutes), Meetings (list, empty), Meeting (transcript ready, minutes, transcript, audio, minutes failed), Settings (normal, needs API key), First run (welcome, about you, check setup).
 - **Added in review 2 (column x 7280 and x 8640):**
   - Meeting screens: Export menu, More menu (Open folder, Edit details, Delete meeting; Regenerate summary moved next to "Written by…" in review 6), the Edit details dialog and the Delete dialog.
