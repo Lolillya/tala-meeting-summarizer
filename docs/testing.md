@@ -6,7 +6,7 @@
 |---|---|---|
 | Frontend logic and components (Vitest + RTL, placeholder API) | `frontend/src/**/*.test.ts(x)` | `cd frontend && npm test` |
 | Lint and types | `frontend/` | `npm run lint`, `npm run typecheck` |
-| End to end in the real Electron window (Playwright `_electron`, placeholder API) | `e2e/tests/` | `cd frontend && npm run build`, then `cd e2e && npx playwright test` |
+| End to end in the real Electron window (Playwright `_electron`): the placeholder suite with `TALA_NO_BACKEND=1`, plus `backend-lifecycle.spec.ts` and `full-flow.spec.ts` on the real backend with fake audio, Whisper and Claude (`backend/tests/e2e_server.py`, needs `backend/.venv`) | `e2e/tests/` | `cd frontend && npm run build:e2e`, then `cd e2e && npx playwright test` |
 | Backend (pytest) | `backend/tests/` | see `.claude/skills/tala-test-mocks` |
 
 Notes:
@@ -237,7 +237,7 @@ curl.exe -N -H "Authorization: Bearer $env:TALA_SESSION_TOKEN" "$api/events"  # 
   - Expect: the same clean shutdown as `POST /shutdown`.
   - Shows in: the process exit and the meeting folder.
 
-### Later phases (not testable yet)
+### Later phases
 
-- [ ] **Phase 5: Electron starts and stops the backend.** Electron reads `TALA_PORT=<n>`, waits up to 60 s for `/health`, calls `POST /shutdown` on quit and asks before quitting during a recording. A second Tala window does not start a second backend (`requestSingleInstanceLock`). The window loads from `app://tala`, not `file://` (a `file://` page is refused on purpose).
+- [ ] **Phase 5: Electron starts and stops the backend** (automated in `backend-lifecycle.spec.ts`; check once by hand on a real PC). Electron reads `TALA_PORT=<n>`, waits up to 60 s for `/health`, calls `POST /shutdown` on quit and asks before quitting during a recording. A second Tala window does not start a second backend (`requestSingleInstanceLock`). The window loads from `app://tala`, not `file://` (a `file://` page is refused on purpose).
 - [ ] **Phase 6: PyInstaller console build.** In the installed build, stdin and stdout exist (a `--noconsole` build breaks `TALA_PORT` and the stdin watcher). The first start, including an antivirus scan, reaches `/health` within 60 s. Transcription works from the bundle (it needs `silero_vad_v6.onnx` and onnxruntime), the model downloads to `%LOCALAPPDATA%\Tala`, and a PC with no NVIDIA libraries falls back to CPU.
