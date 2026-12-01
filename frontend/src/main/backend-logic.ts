@@ -3,6 +3,8 @@ import { join, resolve, sep } from 'node:path'
 // Pure pieces of the backend start/stop (docs/packaging-notes.md, Phase 5). No Electron here, so they test alone.
 
 export const APP_ORIGIN = 'app://tala'
+/** Windows app id: the Start-menu shortcut and toasts match on it. Same value as `appId` in electron-builder.yml. */
+export const APP_ID = 'io.github.lolillya.tala'
 export const START_BUDGET_MS = 60_000
 export const STOP_BUDGET_MS = 30_000
 

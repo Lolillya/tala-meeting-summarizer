@@ -6,7 +6,11 @@ import type { BackendState } from '../shared/backend-state'
 import { createBackend } from './backend'
 import { createFileHandlers, guard, type Result } from './files'
 import { renderSummaryPdf } from './print'
-import { APP_ORIGIN, backendDisabled, isAppUrl as isAppUrlIn, resolveAppFile, spawnPlan } from './backend-logic'
+import { APP_ID, APP_ORIGIN, backendDisabled, isAppUrl as isAppUrlIn, resolveAppFile, spawnPlan } from './backend-logic'
+
+// Toasts show "Tala" and a click opens Tala only when this matches the installer's shortcut.
+// In dev there is no matching shortcut, so dev uses its own id and never borrows the installed app's.
+app.setAppUserModelId(app.isPackaged ? APP_ID : process.execPath)
 
 // The page loads from app://tala, not file://: a file page sends "Origin: null", which the backend refuses on purpose.
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }])

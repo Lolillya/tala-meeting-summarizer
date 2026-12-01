@@ -1,5 +1,14 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { backendDisabled, backendModule, createLineReader, exitMessage, isAppUrl, isRecording, parsePortLine, resolveAppFile, spawnPlan, waitForHealth } from './backend-logic'
+import { APP_ID, backendDisabled, backendModule, createLineReader, exitMessage, isAppUrl, isRecording, parsePortLine, resolveAppFile, spawnPlan, waitForHealth } from './backend-logic'
+
+describe('installer config', () => {
+  it('uses the same app id as main', () => {
+    const yml = readFileSync(join(__dirname, '../../electron-builder.yml'), 'utf8')
+    expect(/^appId:\s*(\S+)/m.exec(yml)?.[1]).toBe(APP_ID)
+  })
+})
 
 const res = (status: number, body: unknown = {}): Response => new Response(JSON.stringify(body), { status })
 
