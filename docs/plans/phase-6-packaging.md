@@ -3,12 +3,22 @@
 > **Goal:** one Windows installer, `Tala Setup 0.1.0.exe`. It installs Tala for the current user with no admin prompt and starts the bundled backend with no console window. On a clean PC it records, transcribes on the CPU and writes a summary after **Generate summary**. Uninstalling never touches the user's meetings. A `v*` tag builds, tests and attaches the installer to a **draft** GitHub Release, and the user publishes it.
 > **Author:** `architect`, 2026-12-01. **Inputs:** `.claude/CLAUDE.md`, `docs/packaging-notes.md`, `docs/plans/phase-5-integration.md`, `docs/architecture.md`, `frontend/package.json`, `frontend/src/main/backend-logic.ts` (`spawnPlan`), `backend/pyproject.toml`, `.claude/learnings.md` ("Microsoft Store Python breaks the mic", "PyAV 19 breaks faster-whisper 1.2"), `docs/testing.md` (Phase 6 lines).
 
-## Where we stopped (2026-12-01): plan written, nothing built
+## Where we stopped (2026-12-01): P1 done
 
-- **Phase 5** is built and waits for the user's real-PC check and review (see "Open from Phase 5" below). Phase 6 work may start in parallel, because it touches only build files. But **no tag and no release until the user has reviewed Phase 5 and says so.**
-- **May start now:** P1 (backend bundle), P2a (icon export), P2b's config part, and A1 (architecture doc).
-- **Waits:** P2b's `npm run dist` waits for P1. P3 waits for P1 and P2. P4 waits for P3's first green run. P5's release steps wait for P4.
-- **Local build blocker:** the user's `backend\.venv` was made from Microsoft Store Python (learnings). `build-backend.ps1` refuses it on purpose. Rebuild the venv from python.org Python before the first local `npm run dist`. CI isn't affected.
+- **P1 done** (commits `5796f8a`, `6a3dd48`, `863ab5e`; reviewed, OK to commit).
+  - Built on python.org **Python 3.14.10** (the user moved from 3.13: no more bug fixes or installers for 3.13; onnxruntime has no 3.15 wheel yet, so `requires-python` is `>=3.12,<3.15`).
+  - `backend\dist	ala-backend\` is **292 MB** before compression.
+  - On this PC: fast pytest 1944 passed; slow 13 passed + 1 xfailed; bundle smoke test 3 passed (start, `/health` version, recovery, `/devices` loads PyAudioWPatch, `tiny` model download through xet, TTS speech transcribed, Word export, shutdown, stdin EOF, no-token exit 2).
+  - The user's `backend\.venv` is now on 3.14.10. The old Store Python venv is kept as `backend\.venv-store-old` until the user deletes it.
+  - Build warnings, both harmless (reviewed): optional `onnx` module missing (only `onnxruntime.tools` uses it), `tzdata` not found (Tala uses no `ZoneInfo`).
+  - `hf_xet` dist-info is bundled (`copy_metadata`), so the frozen app downloads the same way as dev.
+- **Notes for later tasks (from the P1 review):**
+  - P3: `pip install -e` has no lock or constraints file, so CI can pick newer versions inside the ranges than the ones tested here. Consider pinning the tested versions for the release build.
+  - P3: the build writes PyInstaller's cache to `%LOCALAPPDATA%\pyinstaller` and pip's to `%LOCALAPPDATA%\pip\cache`. Fine for CI; set `PYINSTALLER_CONFIG_DIR` if that matters locally.
+  - P3: check that the `windows-latest` runner has a text-to-speech voice (the smoke test needs one).
+  - P-b in this plan says the bundle needs certifi. It doesn't: httpx2 uses `truststore` and the Windows certificate store (so corporate TLS-inspection proxies work). A1 corrects this.
+- **Next:** P2a (icon export, ui-designer), then P2b (installer config, frontend-dev). A1 (architect) can run alongside.
+- **Phase 5:** complete (the user moved on). Its manual checks are still open; see "Open from Phase 5".
 
 ## User decisions (2026-12-01, all as recommended)
 
