@@ -42,3 +42,8 @@ Hidden data and binaries the bundle must include, or transcription fails at run 
 - The Whisper model is never bundled: it downloads once into `%LOCALAPPDATA%\Tala\models` (`transcription.models_dir()`). `tala/__init__.py` sets `HF_HOME` to `%LOCALAPPDATA%\Tala\hf` for anything else Hugging Face caches, and turns off Hugging Face telemetry and the ambient token (`HF_HUB_DISABLE_TELEMETRY`, `HF_HUB_DISABLE_IMPLICIT_TOKEN`, `HF_XET_TELEMETRY_ENABLED`). A value the user set wins.
 - Use a one-folder build, not one-file: one-file unpacks to a temp folder on every start and blows the 60 s poll budget.
 - The package version in the bundle metadata feeds `/health`: include `tala` dist-info (`copy_metadata("tala")`).
+
+## Phase 5 F1: where Electron looks for the backend
+
+- Unpackaged: `backend/.venv/Scripts/python.exe -m tala --port 0`, cwd `backend/`.
+- Packaged: `process.resourcesPath/backend/tala-backend.exe --port 0`, cwd `process.resourcesPath/backend`. Phase 6 must put the one-folder build there (electron-builder `extraResources`).
