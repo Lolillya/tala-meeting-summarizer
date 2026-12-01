@@ -10,6 +10,8 @@ Tala is a Windows meeting recorder. It records your microphone and your computer
 
 There is no meeting bot. Tala is one person's tool on one Windows PC.
 
+For step-by-step instructions for everyday use, read the [user guide](docs/user-guide.md).
+
 ## Status
 
 | Phase | Work | Status |
@@ -17,8 +19,8 @@ There is no meeting bot. Tala is one person's tool on one Windows PC.
 | 1 | Design system (pen.dev tokens and components) | Done |
 | 2 | 25 screen designs, light and dark | Done |
 | 3 | Backend: recording, transcription, summary, meetings API | Done, pending your review |
-| 4 | Frontend: React screens | In progress |
-| 5 | Integration: Electron starts the backend | Not started |
+| 4 | Frontend: React screens | Built, pending your review |
+| 5 | Integration: Electron starts and stops the backend | In progress: Electron starts and stops the backend. The real API client, export, Open folder and the real-backend test are still to come. See [CHANGELOG.md](CHANGELOG.md). |
 | 6 | Packaging: one Windows installer | Not started |
 
 ## Repo layout
@@ -30,11 +32,11 @@ There is no meeting bot. Tala is one person's tool on one Windows PC.
 - `frontend/`: the Electron and React app. See `frontend/README.md`.
 - `e2e/`: end-to-end browser tests for the frontend.
 - `prototype/`: the first working single-file version, kept for reference.
-- `docs/`: API contract, architecture, packaging notes, testing notes and the phase plans.
+- `docs/`: user guide, API contract, architecture, packaging notes, testing notes and the phase plans.
 
-## Backend: set up and run
+## Set up for development (Windows)
 
-The backend runs on `127.0.0.1` only. You don't need it to use Tala's screens, but you need it to record, transcribe and summarize. The steps below are for a Windows PC.
+Tala has two parts: the Electron window in `frontend/`, and the backend in `backend/`. In development, `npm run dev` starts the backend for you, so you need the backend's virtual environment first.
 
 ### 1. Install Python 3.12 or 3.13
 
@@ -70,9 +72,36 @@ Tala reads the key from the `ANTHROPIC_API_KEY` environment variable. Set it onc
 
 Tala never stores the key. It doesn't write it to a file, a log or a response. It only reads it from the environment.
 
-### 5. Set the session token and allowed origin
+### 5. Install the frontend and run Tala
 
-The backend refuses to start without these two variables. Set them in the same PowerShell window you use to run the backend.
+```powershell
+cd ..\frontend
+npm install
+npm run dev
+```
+
+`npm run dev` opens the Tala window. Electron then:
+
+- starts the backend with `backend\.venv\Scripts\python.exe -m tala --port 0`, in the `backend` folder;
+- makes a new session token for that run and gives the backend the allowed origin, which is the dev server's address (not `app://tala`);
+- shows **Tala is starting...** until the backend answers, and stops the backend when you quit.
+
+If the venv is missing or in the wrong place, Tala shows **Tala isn't ready** with **Tala can't find its background service**. Go back to steps 2 and 3, then run `npm run dev` again.
+
+### Dev-only switches
+
+Set these in the same PowerShell window before `npm run dev`. They do nothing in an installed copy of Tala.
+
+| Variable | Value | What it does |
+|---|---|---|
+| `TALA_NO_BACKEND` | `1` | Opens the window without starting the backend. The screens show placeholder data. The frontend e2e helpers set this themselves. |
+| `TALA_BACKEND_MODULE` | a module name, for example `tests.e2e_server` | Runs that Python module instead of `tala`. Used by tests. Run it from the `backend` folder. |
+
+Example: `$env:TALA_NO_BACKEND = "1"` then `npm run dev`. Remove it with `Remove-Item Env:TALA_NO_BACKEND`.
+
+### Running the backend by hand
+
+To run the backend without Electron (for example, while you work on the API), set the two variables Electron normally sets, in the same PowerShell window:
 
 | Variable | Value | Rules |
 |---|---|---|
@@ -94,7 +123,7 @@ $env:TALA_ALLOWED_ORIGIN = "app://tala"
 
 These variables last only for this PowerShell window. A token that is 32 characters or longer is required. A shorter one makes the backend exit with `TALA_SESSION_TOKEN is too short`.
 
-### 6. Run the backend
+Run the backend:
 
 ```powershell
 .venv\Scripts\python.exe -m tala --port 0
@@ -110,8 +139,6 @@ The number after `TALA_PORT=` is the port. Check that the backend answers at `ht
 
 If the backend exits right away, read the one-line message it prints. It names the variable or the port that needs fixing. Exit code 2 means a variable is missing or unsafe. Exit code 3 means the port is taken or Tala can't write to its data folder.
 
-#### Development without Electron
-
 To run the API directly with uvicorn (for example, while you work on the code), keep the access log off. The access log would write the token from the query string:
 
 ```powershell
@@ -120,7 +147,7 @@ To run the API directly with uvicorn (for example, while you work on the code), 
 
 The same two variables are still required.
 
-### 7. Where Tala keeps its data
+### Where Tala keeps its data
 
 | What | Where |
 |---|---|
@@ -132,7 +159,11 @@ The same two variables are still required.
 
 Set `TALA_DATA_DIR` to use a different folder than `%LOCALAPPDATA%\Tala`. The logs never contain your token, the API key, query strings, transcript text or tracebacks.
 
-### 8. Run the tests
+The output folder must be a full drive-letter path, like `C:\Users\you\Documents`. UNC paths (`\\server\share`) and device paths (`\\?\`, `\\.\`) are refused before Tala touches them. A saved network folder falls back to the default folder.
+
+## Tests and checks
+
+### Backend
 
 Run these from the `backend` folder, with the virtual environment set up.
 
@@ -146,21 +177,33 @@ Run these from the `backend` folder, with the virtual environment set up.
 
 The tests need no microphone, no speakers, no Whisper model, no network and no API key. They use fakes for audio, Whisper and Claude.
 
+`backend/tests/e2e_server.py` is a test-only entry point. It runs the real backend with the same fakes, and it refuses to start unless `TALA_DATA_DIR` is under the system temp folder. It is never packaged.
+
+### Frontend and end-to-end
+
+Run these from the `frontend` folder.
+
+| Command | What it does |
+|---|---|
+| `npm test` | Runs the Vitest suite. Use `npm test` rather than `npx vitest` (see `frontend/README.md`). |
+| `npm run lint` | Lints the code. |
+| `npm run typecheck` | Checks the types. |
+| `npm run build` | Builds the app that the end-to-end tests open. |
+
+Then, from `e2e`, run `npx playwright test`. The placeholder suite opens the app with `TALA_NO_BACKEND=1` and needs no backend. The real-backend end-to-end test is not written yet.
+
 ## Privacy
 
 - **Audio stays on this PC.** Tala records, saves and transcribes audio locally. It never uploads audio.
 - **Only the transcript text goes to Claude.** Tala sends it to `https://api.anthropic.com` and nowhere else. `ANTHROPIC_BASE_URL` is ignored.
 - **Claude is called only when you press Generate summary.** Tala never sends a transcript on its own. Regenerating a summary also needs a click.
-- **The backend listens on 127.0.0.1 only.** Other computers and other programs on the network can't reach it.
+- **The backend listens on 127.0.0.1 only.** Other computers and other programs on the network can't reach it. Each launch of Tala makes a new session token, so the backend only answers the app that started it.
 - **One other network use: the Whisper model download.** The first time you use a Whisper model, Tala downloads it from Hugging Face. After that, Tala works offline.
 - **Consent is required.** Tala won't start a recording until the user confirms that everyone in the meeting was told.
 
-## Frontend
-
-The Electron and React app is in `frontend/`. See `frontend/README.md` for its setup.
-
 ## Links
 
+- [User guide](docs/user-guide.md): how to use Tala, step by step.
 - [API contract](docs/api-contract.md): every endpoint, event and error code.
 - [Architecture](docs/architecture.md): how the backend is built.
 - [Packaging notes](docs/packaging-notes.md): what Electron and the installer must do for the backend.
