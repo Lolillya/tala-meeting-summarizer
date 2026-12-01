@@ -8,7 +8,7 @@ Electron now starts and stops the backend. The screens still run on placeholder 
 
 ### Added
 
-- Tala starts its own backend. It shows "Tala is starting..." until the backend answers, for up to a minute. If the backend can't start, it shows "Tala isn't ready" with a plain reason, **Try again** and **Quit**. Your meetings are not touched.
+- Tala starts its own backend. It shows "Tala is starting…" until the backend answers, for up to a minute. If the backend can't start, it shows "Tala isn't ready" with a plain reason, **Try again** and **Quit**. Your meetings are not touched.
 - Closing the window or quitting during a recording asks "Tala is recording", with **Stop and quit** and **Keep recording**. **Stop and quit** saves the audio first.
 - Quitting stops the backend. If it doesn't stop within 30 seconds, Tala ends it along with any child process.
 - Only one Tala runs at a time. Opening Tala again brings the open window to the front.

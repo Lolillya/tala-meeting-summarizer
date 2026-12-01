@@ -84,7 +84,7 @@ npm run dev
 
 - starts the backend with `backend\.venv\Scripts\python.exe -m tala --port 0`, in the `backend` folder;
 - makes a new session token for that run and gives the backend the allowed origin, which is the dev server's address (not `app://tala`);
-- shows **Tala is starting...** until the backend answers, and stops the backend when you quit.
+- shows **Tala is starting…** until the backend answers, and stops the backend when you quit.
 
 If the venv is missing or in the wrong place, Tala shows **Tala isn't ready** with **Tala can't find its background service**. Go back to steps 2 and 3, then run `npm run dev` again.
 

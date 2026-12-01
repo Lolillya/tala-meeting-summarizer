@@ -19,7 +19,7 @@
 
 ## Definition of done for Phase 5
 
-1. `npm run dev` and the built app start the real backend, show "Tala is starting..." until `/health` answers, and stop it on quit. No `python.exe` is left running after quit, after a crash of the window, or after Task Manager ends Electron.
+1. `npm run dev` and the built app start the real backend, show "Tala is starting…" until `/health` answers, and stop it on quit. No `python.exe` is left running after quit, after a crash of the window, or after Task Manager ends Electron.
 2. The running app has no fake API. The fakes and `?scenario=` exist only in a build made with `VITE_TALA_SCENARIOS=1`. A check fails the normal build if any scenario code ships.
 3. The Playwright test `e2e/tests/full-flow.spec.ts` passes. It uses the real backend with faked audio, Whisper and Claude, a temporary data folder and a temporary output folder. The existing placeholder suite still passes with `TALA_NO_BACKEND=1`.
 4. Vitest, `pytest` (default and `-m slow`), `ruff`, `pyright`, `tsc` and `eslint` all pass. `tala-contract-check` reports "Contract OK" for **both** sides.
@@ -63,7 +63,7 @@
   - Read `TALA_PORT=`, poll `/health` for 60 s, and hold the single-instance lock.
   - Load the renderer from the `app://tala` protocol instead of `file://`.
   - The preload exposes `tala.backend()`, `onBackendState` and `retryBackend`, which give `{baseUrl, token}`.
-  - Show a "Tala is starting..." gate.
+  - Show a "Tala is starting…" gate.
   - On quit: ask first if a recording is running, `POST /shutdown`, wait 30 s, then kill.
   - Dev-only switches: `TALA_NO_BACKEND=1` (placeholder e2e suite) and `TALA_BACKEND_MODULE` (lets e2e run a backend module with fakes).
 - **Two things F1 must also cover** (found while planning; they belong to F1's code):

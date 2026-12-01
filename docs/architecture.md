@@ -10,7 +10,7 @@ Tala is one Windows desktop app for one person on one PC. There are no servers, 
 ```
 ┌──────────────────────── Electron (main process) ────────────────────────┐
 │ makes the session token, spawns the backend (--port 0, reads TALA_PORT=),│
-│ polls /health, "Tala is starting..." gate, /shutdown on quit; serves     │
+│ polls /health, "Tala is starting…" gate, /shutdown on quit; serves     │
 │ app://tala; IPC: export + Save dialog, PDF (printToPDF), Open folder by  │
 │ meeting id, folder picker, Open settings, notifications                  │
 │   ┌──────────── Renderer: React + TypeScript + Vite ────────────┐        │
@@ -57,7 +57,7 @@ Tala is one Windows desktop app for one person on one PC. There are no servers, 
 3. Make a 32-byte session token. Spawn the backend with `TALA_SESSION_TOKEN` and `TALA_ALLOWED_ORIGIN` (`app://tala`, or the dev server's origin under `npm run dev`):
    - unpackaged: `backend/.venv/Scripts/python.exe -m tala --port 0`, cwd `backend/`;
    - packaged: `resources/backend/tala-backend.exe --port 0`.
-4. Read `TALA_PORT=<n>` from stdout. Poll `GET /health` for up to 60 s. Until it answers, the window shows "Tala is starting..." with Retry.
+4. Read `TALA_PORT=<n>` from stdout. Poll `GET /health` for up to 60 s. Until it answers, the window shows "Tala is starting…" with Retry.
 5. The preload exposes `tala.backend()` (`{baseUrl, token}`), `onBackendState` and `retryBackend`. After a retry the clients take the new URL and token and refetch.
 
 **Quit.**
@@ -232,7 +232,7 @@ tala/
 | Crash mid-recording | WAV header repair + `RECORDING_INTERRUPTED` |
 | Recording while another meeting transcribes (CPU contention, dropouts) | Accepted for v1; manual listening check; revisit only if dropouts are heard |
 | Orphaned `python.exe` after quit or an Electron crash | Process-tree kill after the 30 s wait; stdin close; manual Task Manager check |
-| First launch over 60 s (cold disk, antivirus scanning the bundle) | "Tala is starting..." gate with Retry; manual check after a reboot |
+| First launch over 60 s (cold disk, antivirus scanning the bundle) | "Tala is starting…" gate with Retry; manual check after a reboot |
 | CSP blocks SSE or audio (port known only at run time) | `connect-src` / `media-src http://127.0.0.1:*`; the e2e test would fail |
 | UNC output folder leaks an NTLM hash | Drive-letter check before any filesystem call (backend); same check in Open folder (main) |
 | Fakes ship in the installer | Build-time gate plus `build:check` |

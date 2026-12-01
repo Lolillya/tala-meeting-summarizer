@@ -189,7 +189,7 @@ If Tala or the PC stops during a recording, the audio that was saved is kept. Th
 
 ## When Tala isn't ready
 
-When you open Tala, you see **Tala is starting...** while Tala's background service starts. This is the part that records and transcribes. The first start can take up to a minute, especially after a restart, while Windows checks Tala.
+When you open Tala, you see **Tala is starting…** while Tala's background service starts. This is the part that records and transcribes. The first start can take up to a minute, especially after a restart, while Windows checks Tala.
 
 If the service doesn't start, Tala shows **Tala isn't ready**, with the reason, and the words **Your meetings on this PC are safe.** Then:
 
