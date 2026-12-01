@@ -20,7 +20,7 @@ For step-by-step instructions for everyday use, read the [user guide](docs/user-
 | 2 | 25 screen designs, light and dark | Done |
 | 3 | Backend: recording, transcription, summary, meetings API | Done, pending your review |
 | 4 | Frontend: React screens | Built, pending your review |
-| 5 | Integration: Electron starts and stops the backend | In progress: Electron starts and stops the backend. The real API client, export, Open folder and the real-backend test are still to come. See [CHANGELOG.md](CHANGELOG.md). |
+| 5 | Integration: Electron starts and stops the backend, and the screens use it | In progress: the real backend runs the whole flow, with a full-flow end-to-end test. Export files, **Open folder**, the folder picker and notifications are still to come, and the manual checks on a real PC. See [CHANGELOG.md](CHANGELOG.md). |
 | 6 | Packaging: one Windows installer | Not started |
 
 ## Repo layout
@@ -94,7 +94,7 @@ Set these in the same PowerShell window before `npm run dev`. They do nothing in
 
 | Variable | Value | What it does |
 |---|---|---|
-| `TALA_NO_BACKEND` | `1` | Opens the window without starting the backend. The screens show placeholder data. The frontend e2e helpers set this themselves. |
+| `TALA_NO_BACKEND` | `1` | Opens the window without starting the backend. A normal build then shows **Tala isn't ready** with "Tala's backend is switched off in this run." Placeholder screens appear only in the test build (`npm run build:e2e`). The frontend e2e helpers set this themselves. |
 | `TALA_BACKEND_MODULE` | a module name, for example `tests.e2e_server` | Runs that Python module instead of `tala`. Used by tests. Run it from the `backend` folder. |
 
 Example: `$env:TALA_NO_BACKEND = "1"` then `npm run dev`. Remove it with `Remove-Item Env:TALA_NO_BACKEND`.
@@ -188,16 +188,27 @@ Run these from the `frontend` folder.
 | `npm test` | Runs the Vitest suite. Use `npm test` rather than `npx vitest` (see `frontend/README.md`). |
 | `npm run lint` | Lints the code. |
 | `npm run typecheck` | Checks the types. |
-| `npm run build` | Builds the app that the end-to-end tests open. |
+| `npm run build` | Builds the normal app (no test code). |
+| `npm run build:e2e` | Builds the test-only app with the placeholder screens. Run this before Playwright. |
+| `npm run build:check` | Runs the normal build, then fails if `out/` contains any placeholder or test-only code. Run it before you package Tala. |
 
-Then, from `e2e`, run `npx playwright test`. The placeholder suite opens the app with `TALA_NO_BACKEND=1` and needs no backend. The real-backend end-to-end test is not written yet.
+Playwright opens the built app in `frontend/out`, so build first. Run `npm run build:e2e`, then, from `e2e`:
+
+| Command | What it does |
+|---|---|
+| `npx playwright test` | Runs every suite. The placeholder suites open the app with `TALA_NO_BACKEND=1` and need no backend. |
+| `npx playwright test tests/full-flow.spec.ts` | Runs the full flow on the real backend: record, stop, **Transcript ready**, then **Generate summary**. |
+
+The full-flow test starts the backend from `backend\.venv` (set up in steps 2 and 3, with the dev extras). It uses fake audio, Whisper and Claude, so it needs no microphone, model download or API key. It checks that no transcript goes to Claude before **Generate summary** is pressed. Its files go to a temp folder, and it never touches your Meeting Notes folder. The Playwright suite uses PowerShell and `taskkill`, so run it on Windows.
+
+`out/` built by `npm run build:e2e` contains the test code. Run `npm run build:check` before you package Tala, so the installer gets a clean build.
 
 ## Privacy
 
 - **Audio stays on this PC.** Tala records, saves and transcribes audio locally. It never uploads audio.
 - **Only the transcript text goes to Claude.** Tala sends it to `https://api.anthropic.com` and nowhere else. `ANTHROPIC_BASE_URL` is ignored.
 - **Claude is called only when you press Generate summary.** Tala never sends a transcript on its own. Regenerating a summary also needs a click.
-- **The backend listens on 127.0.0.1 only.** Other computers and other programs on the network can't reach it. Each launch of Tala makes a new session token, so the backend only answers the app that started it.
+- **The backend listens on 127.0.0.1 only.** Other computers and other programs on the network can't reach it. The app's Content Security Policy allows connections to 127.0.0.1 only. Each launch of Tala makes a new session token, so the backend only answers the app that started it.
 - **One other network use: the Whisper model download.** The first time you use a Whisper model, Tala downloads it from Hugging Face. After that, Tala works offline.
 - **Consent is required.** Tala won't start a recording until the user confirms that everyone in the meeting was told.
 

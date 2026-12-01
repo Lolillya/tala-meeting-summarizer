@@ -4,10 +4,14 @@ All notable changes to Tala. This file follows [Keep a Changelog](https://keepac
 
 ## Unreleased: Phase 5 integration (in progress, 2026-12-01)
 
-Electron now starts and stops the backend. The screens still run on placeholder data until the real API client lands, so the records, meetings and summaries you see in the app are not real yet.
+Electron starts and stops the backend, and the screens use the real backend. Recording, transcribing and summarizing now run through the app. Export files, **Open folder** and the folder picker are not done yet.
 
 ### Added
 
+- The screens call the real backend. They share one live event stream. After a reconnect, Tala catches up on anything it missed.
+- Audio plays from the backend on the **Audio** tab of a meeting.
+- A full-flow end-to-end test (`e2e/tests/full-flow.spec.ts`): record, stop, **Transcript ready**, then **Generate summary** on the real backend. It uses fake audio, Whisper and Claude, and it checks that no transcript reaches Claude before the click.
+- `npm run build:e2e` builds the test-only app with placeholder screens. `npm run build:check` builds the normal app and fails if it contains any of that test code.
 - Tala starts its own backend. It shows "Tala is starting…" until the backend answers, for up to a minute. If the backend can't start, it shows "Tala isn't ready" with a plain reason, **Try again** and **Quit**. Your meetings are not touched.
 - Closing the window or quitting during a recording asks "Tala is recording", with **Stop and quit** and **Keep recording**. **Stop and quit** saves the audio first.
 - Quitting stops the backend. If it doesn't stop within 30 seconds, Tala ends it along with any child process.
@@ -21,9 +25,12 @@ Electron now starts and stops the backend. The screens still run on placeholder 
 
 - The output folder must be a full drive-letter path, like `C:\Users\you\Documents`. Network paths (`\\server\share`) and device paths are refused with "Tala needs a full folder path, like C:\Users\you\Documents." A saved network folder falls back to the default folder.
 - The summary timeout message reads "Claude didn't answer within 3 minutes".
+- The start-up screens match the design. "Tala is starting…" has a progress bar and the words "This can take up to a minute the first time." "Tala isn't ready" shows "Your meetings on this PC are safe." with **Try again** and **Quit**.
 
 ### Security and privacy
 
+- The app's Content Security Policy allows connections to 127.0.0.1 only.
+- The test-only build and its placeholder screens never ship in a normal build (`npm run build:check`).
 - The folder check runs before Tala touches the disk, so a network path never makes Windows try to sign in to a server.
 - Each launch of Tala makes a new session token. The backend answers only the app that started it.
 - The app loads from its own `app://tala` address, not from a file path. The backend refuses requests from any other origin.
@@ -31,9 +38,7 @@ Electron now starts and stops the backend. The screens still run on placeholder 
 
 ### Not done yet
 
-- The screens still use the placeholder API in `frontend/src/api/`. The real API client (F2) is not in yet.
 - Export files, PDF export, **Open folder**, the folder picker and notifications still wait for the Electron IPC work (F3).
-- The real-backend end-to-end test (F4b) is not written yet.
 - The manual Phase 5 checks on a real PC (`docs/testing.md`) have not been run yet.
 
 ## Phase 3: backend (2026-11-29)
