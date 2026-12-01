@@ -36,10 +36,24 @@ describe('safeFileName', () => {
   })
 })
 
+describe('safeFileName reserved names', () => {
+  it.each(['NUL.txt', 'con', 'CONIN$', 'conout$', 'COM¹', 'lpt³.x'])('prefixes %s', (n) => expect(safeFileName(`${n}`, 'md', 'Meeting')).toBe(`_${n}.md`))
+  it('leaves a normal name alone', () => expect(safeFileName('Console notes', 'md', 'Meeting')).toBe('Console notes.md'))
+})
+
 describe('pdfFileName', () => {
   it('uses the local date, time and title', () => {
     const d = new Date(2026, 10, 24, 10, 0)
     expect(pdfFileName('Weekly product sync', d.toISOString())).toBe('2026-11-24 1000 Weekly product sync.pdf')
+  })
+  it('keeps the date when the title has slashes, like the backend', () => {
+    const d = new Date(2026, 10, 24, 10, 0)
+    expect(pdfFileName('1:1 w/ Sam', d.toISOString())).toBe('2026-11-24 1000 11 w- Sam.pdf')
+    expect(pdfFileName('Files: a/b? *', d.toISOString())).toBe('2026-11-24 1000 Files a-b.pdf')
+    expect(pdfFileName('a\\b|c', d.toISOString())).toBe('2026-11-24 1000 a-b-c.pdf')
+  })
+  it('strips direction marks', () => {
+    expect(pdfFileName('Sy\u202Enc\u200F', 'nope')).toBe('Sync.pdf')
   })
   it('copes with a bad date', () => {
     expect(pdfFileName('Sync', 'nope')).toBe('Sync.pdf')

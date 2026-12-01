@@ -48,7 +48,8 @@ export function parseNotifyArg(arg: unknown): { kind: NotifyKind; meetingId: str
 /** Only a drive-letter path (`C:\x`, `D:/x`). UNC (`\\host\x`) and device (`\\?\`, `\\.\`) paths never match. */
 export const isDriveLetterPath = (p: unknown): p is string => typeof p === 'string' && /^[A-Za-z]:[\\/]/.test(p)
 
-const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
+// Same set as the backend's storage.py: Windows device names, checked on the part before the first dot (`NUL.txt` is refused too).
+const RESERVED = /^(con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³])$/i
 
 /** One safe Windows file name with the extension `ext`: only the last path part, nothing Windows refuses. */
 export function safeFileName(name: string, ext: string, fallback: string): string {
@@ -56,7 +57,7 @@ export function safeFileName(name: string, ext: string, fallback: string): strin
   let stem = basename(name.replace(/\\/g, '/')).replace(/[\u0000-\u001f<>:"/\\|?*]/g, '')
   stem = stem.replace(new RegExp(`\\.${ext}$`, 'i'), '').replace(/[. ]+$/, '').replace(/^[.\s]+/, '')
   if (!stem || /^\.+$/.test(stem)) stem = fallback
-  if (RESERVED.test(stem)) stem = `_${stem}`
+  if (RESERVED.test((stem.split('.')[0] ?? '').trimEnd())) stem = `_${stem}`
   return `${stem.slice(0, 120).replace(/[. ]+$/, '')}.${ext}`
 }
 
@@ -85,7 +86,9 @@ const pad = (n: number): string => String(n).padStart(2, '0')
 export function pdfFileName(title: string, startedAt: string): string {
   const d = new Date(startedAt)
   const when = Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}${pad(d.getMinutes())} `
-  return safeFileName(`${when}${title}`, 'pdf', 'Meeting')
+  // Like the backend's safe_name: / \ | become -, and invisible direction marks go, so "1:1 w/ Sam" keeps its date.
+  const clean = title.replace(/[/\\|]/g, '-').replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '')
+  return safeFileName(`${when}${clean}`, 'pdf', 'Meeting')
 }
 
 /** Notification text. Plain, in Tala's voice, with the meeting title and never any transcript text. */

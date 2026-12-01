@@ -158,6 +158,9 @@ test('export md, docx, txt and pdf, Open folder, and the folder picker', async (
   const pdf = readFileSync(join(saveDir, 'four.pdf'))
   expect(pdf.subarray(0, 5).toString()).toBe('%PDF-')
   expect(statSync(join(saveDir, 'four.pdf')).size).toBeGreaterThan(5000)
+  // The offered name keeps its date and the title's "a/b" part: "<date> <time> Files a-b.pdf" (the title is "Files: a/b? *").
+  const pdfOffer = (await stubs(app)).saves.at(-1)?.defaultPath
+  expect(pdfOffer).toMatch(/[\\/]\d{4}-\d{2}-\d{2} \d{4} Files a-b\.pdf$/)
 
   // The page behind the PDF: light theme while the app is dark, the summary only, no sidebar, tabs or buttons.
   const printed = await openPrintPage(app, id)
