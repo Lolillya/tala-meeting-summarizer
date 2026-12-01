@@ -38,9 +38,9 @@ For step-by-step instructions for everyday use, read the [user guide](docs/user-
 
 Tala has two parts: the Electron window in `frontend/`, and the backend in `backend/`. In development, `npm run dev` starts the backend for you, so you need the backend's virtual environment first.
 
-### 1. Install Python 3.12 or 3.13
+### 1. Install Python 3.14
 
-Install Python 3.12 or 3.13 from python.org. Tala doesn't support 3.14 yet (see `backend/pyproject.toml`).
+Install Python 3.14 from python.org (3.12 and 3.13 also work). Don't use the Microsoft Store version: it has its own microphone switch, so Tala can't find your mic.
 
 ### 2. Create the virtual environment
 
@@ -48,10 +48,10 @@ Open PowerShell in the repo root, then go to the backend folder:
 
 ```powershell
 cd backend
-py -3.12 -m venv .venv
+py -3.14 -m venv .venv
 ```
 
-Use `py -3.13` if you installed 3.13. The environment goes in `backend\.venv`.
+Use `py -3.12` or `py -3.13` if you installed one of those instead. The environment goes in `backend\.venv`.
 
 ### 3. Install Tala with the dev extras
 

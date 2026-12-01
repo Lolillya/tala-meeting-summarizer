@@ -20,7 +20,7 @@ Tala is one Windows desktop app for one person on one PC. There are no servers, 
 │   └──────────────────────────────────────────────────────────────┘        │
 └──────────────────────────────┬───────────────────────────────────────────┘
                                │ http://127.0.0.1:{port}/api/v1 only
-┌──────────────────────────────▼──── Backend: Python 3.12–3.13, FastAPI ──┐
+┌──────────────────────────────▼──── Backend: Python 3.12–3.14, FastAPI ──┐
 │ api/        routes, one error shape, token check, CORS (one origin)      │
 │ events      SSE publisher (thread-safe; workers publish into it)         │
 │ jobs        in-memory jobs, one worker thread per kind:                  │

@@ -80,7 +80,7 @@
 3. **Mapped-drive output folder:** decided 2026-12-01: **allow it** (no code change). The user guide (P5) notes that a recording saved to a network drive can fail if the connection drops.
 
 **User answers to the plan's questions (2026-12-01):**
-- **Python:** the user installs python.org Python 3.13 themselves. Then the lead rebuilds `backend\.venv` on it.
+- **Python:** the user installs python.org Python **3.14** themselves (changed from 3.13 on 2026-12-01: 3.13 gets no more bug fixes or installers; every binary dependency has 3.14 wheels). Then the lead rebuilds `backend\.venv` on it.
 - **Repo:** stays private while building. It goes **public before the v0.1.0 release is published**, after checking the commit email and history. The README install steps assume a public repo.
 - **Defender false positive:** only if it actually happens, ask the user at that time. The user submits the file to Microsoft's form themselves.
 4. **Five Atlassian connector design questions:** post-MVP, don't build before Phase 6 is done (CLAUDE.md "After the MVP").
@@ -109,7 +109,7 @@
     - Output goes to `backend/dist/tala-backend/` (`tala-backend.exe` plus `_internal/`). That is the folder electron-builder copies to `resources/backend`.
   - **`build-backend.ps1`:**
     1. Uses `backend\.venv\Scripts\python.exe`.
-    2. **Refuses Microsoft Store Python.** If `sys._base_executable` contains `\WindowsApps\`, it exits non-zero with one plain line: use python.org Python, rebuild `.venv`, see the README. It also refuses a Python version outside 3.12–3.13.
+    2. **Refuses Microsoft Store Python.** If `sys._base_executable` contains `\WindowsApps\`, it exits non-zero with one plain line: use python.org Python, rebuild `.venv`, see the README. It also refuses a Python version outside 3.12–3.14.
     3. Runs `pip install -e ".[build]"`, then `pyinstaller --noconfirm --clean tala-backend.spec`.
     4. Prints the folder size.
     5. Exits non-zero on any failure (`$ErrorActionPreference = 'Stop'`, and checks `$LASTEXITCODE` after each native command).
@@ -183,7 +183,7 @@
   - **Triggers:** `push: tags: ['v*']` and `workflow_dispatch`. A manual run builds and keeps the installer as a workflow artifact, and makes no release.
   - **Job on `windows-latest`.** `permissions: contents: read` by default; `contents: write` only for the upload step's job.
   - **Steps, in order. The job stops at the first failure.**
-    1. `actions/checkout`; `actions/setup-python` with 3.13 (a python.org build, so the Store Python guard passes); `actions/setup-node` with Node LTS and the npm cache.
+    1. `actions/checkout`; `actions/setup-python` with 3.14 (a python.org build, so the Store Python guard passes); `actions/setup-node` with Node LTS and the npm cache.
     2. Version check (P-d): the tag, `frontend/package.json` and `backend/pyproject.toml` must agree. On a manual run, only the last two are compared.
     3. Backend: create `backend\.venv`, `pip install -e ".[dev,build]"`, then `ruff check .`, `ruff format --check .`, `pyright`, and `pytest` (default, not `slow`).
     4. Frontend: `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`. `build:check` runs inside `dist`.
