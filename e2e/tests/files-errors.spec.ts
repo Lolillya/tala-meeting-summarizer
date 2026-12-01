@@ -1,6 +1,6 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -81,7 +81,6 @@ interface MeetingNow {
   folder_path: string
 }
 
-
 const rejection = (p: Promise<unknown>): Promise<string> => p.then(() => 'RESOLVED', (e: Error) => e.message)
 
 test('error paths show plain messages, and odd input from the page opens nothing', async () => {
@@ -151,7 +150,7 @@ test('error paths show plain messages, and odd input from the page opens nothing
   expect((await stubs(app)).opened).toEqual([])
   await page.getByRole('button', { name: 'More actions' }).click()
   await page.getByRole('menuitem', { name: 'Open folder' }).click()
-  const notice = page.getByText(/couldn't open the folder/)
+  const notice = page.getByText(/can't find this meeting's folder/)
   await expect(notice).toBeVisible({ timeout: 10_000 })
   expect(await notice.innerText()).not.toMatch(/[A-Za-z]:\\|EACCES|ENOENT|Error:/)
   expect((await stubs(app)).opened).toEqual([])
@@ -171,7 +170,7 @@ test('error paths show plain messages, and odd input from the page opens nothing
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible({ timeout: 15_000 })
   await page.getByRole('button', { name: 'Export' }).click()
   await page.getByRole('menuitem', { name: /Markdown/ }).click()
-  const shown = page.getByText(/couldn't export this meeting/)
+  const shown = page.getByText(/couldn't save the file there/)
   await expect(shown).toBeVisible({ timeout: 10_000 })
   expect(await shown.innerText()).not.toMatch(/ENOENT|[A-Za-z]:\\|no-such-folder|Error:/)
 

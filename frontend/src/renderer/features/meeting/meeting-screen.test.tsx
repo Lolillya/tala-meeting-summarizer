@@ -408,11 +408,21 @@ describe('menus', () => {
 
   it('a failed export says so and keeps the screen', async () => {
     const { user, exportMeeting } = setup('meeting-summary')
-    exportMeeting.mockRejectedValueOnce(new ApiError(507, { code: 'DISK_FULL', message: 'The disk is full.', details: {} }))
+    exportMeeting.mockRejectedValueOnce(new Error('The disk is full.'))
     await screen.findByRole('heading', { level: 1 })
     await user.click(screen.getByRole('button', { name: 'Export' }))
     await user.click(await screen.findByRole('menuitem', { name: /Markdown/ }))
     expect(await screen.findByRole('alert')).toHaveTextContent("Tala couldn't export this meeting. The disk is full.")
+  })
+
+  it('does not double the prefix when main already says Tala could not', async () => {
+    const { user, exportMeeting } = setup('meeting-summary')
+    exportMeeting.mockRejectedValueOnce(new Error("Tala couldn't save the file there. Pick another folder."))
+    await screen.findByRole('heading', { level: 1 })
+    await user.click(screen.getByRole('button', { name: 'Export' }))
+    await user.click(await screen.findByRole('menuitem', { name: /Markdown/ }))
+    expect(await screen.findByRole('alert')).toHaveTextContent("Tala couldn't save the file there. Pick another folder.")
+    expect(screen.getByRole('alert')).not.toHaveTextContent("couldn't export this meeting")
   })
 
   it('More has Open folder, Edit details and Delete meeting, and works with the keyboard', async () => {
@@ -427,11 +437,11 @@ describe('menus', () => {
 
   it('Open folder that fails says so in plain words', async () => {
     const { user, openFolder } = setup('meeting-summary')
-    openFolder.mockRejectedValueOnce(new Error('no'))
+    openFolder.mockRejectedValueOnce(new Error("Tala can't find this meeting's folder. It may have been moved or deleted."))
     await screen.findByRole('heading', { level: 1 })
     await user.click(screen.getByRole('button', { name: 'More actions' }))
     await user.click(await screen.findByRole('menuitem', { name: 'Open folder' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent("Tala couldn't open the folder. Open it from File Explorer instead.")
+    expect(await screen.findByRole('alert')).toHaveTextContent("Tala can't find this meeting's folder. It may have been moved or deleted.")
   })
 
   it('the scenarios open with the menu or dialog of their frame', async () => {

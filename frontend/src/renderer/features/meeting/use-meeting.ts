@@ -19,6 +19,10 @@ export interface SummaryError {
 
 const OFFLINE_MESSAGE = "Tala isn't answering. Try again in a moment."
 const messageOf = (error: unknown): string => (error instanceof ApiError ? error.message : OFFLINE_MESSAGE)
+// Electron main answers file and folder work with its own plain message (not an ApiError), so show it as it is.
+const fileMessage = (error: unknown): string => (error instanceof Error && error.message ? error.message : "Tala couldn't do that. Try again.")
+/** No doubled "Tala couldn't ..." when main's message already says it. */
+const exportFailure = (message: string): string => (message.startsWith('Tala') ? message : `Tala couldn't export this meeting. ${message}`)
 
 /** One meeting's screen: its details and transcript, the live events, and everything the user can press. */
 export function useMeeting(api: MeetingApi, meetingId: string) {
@@ -171,7 +175,7 @@ export function useMeeting(api: MeetingApi, meetingId: string) {
         const saved = await api.exportMeeting(meetingId, choice)
         if (saved) setNotice({ tone: 'ok', text: `Saved ${saved.file_name}` })
       } catch (error) {
-        setNotice({ tone: 'error', text: `Tala couldn't export this meeting. ${messageOf(error)}` })
+        setNotice({ tone: 'error', text: exportFailure(fileMessage(error)) })
       }
     },
     [api, meetingId]
@@ -191,8 +195,8 @@ export function useMeeting(api: MeetingApi, meetingId: string) {
   const openFolder = useCallback(async () => {
     try {
       await api.openFolder(meetingId)
-    } catch {
-      setNotice({ tone: 'error', text: "Tala couldn't open the folder. Open it from File Explorer instead." })
+    } catch (error) {
+      setNotice({ tone: 'error', text: fileMessage(error) })
     }
   }, [api, meetingId])
 
