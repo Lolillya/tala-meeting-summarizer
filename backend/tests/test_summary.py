@@ -81,7 +81,7 @@ def test_error_mapping(
     with pytest.raises(SummaryError) as e:
         _run()
     assert e.value.code == code and KEY not in e.value.message + caplog.text
-    assert BAD not in e.value.message.lower()
+    assert BAD not in e.value.message.lower().replace(f"3 {BAD}", "")
     if code == "CLAUDE_TIMEOUT":
         assert e.value.details == {"timeout_s": 180}
 

@@ -348,7 +348,9 @@ def test_job_error_message_and_details_pass_through_and_hook_runs_first(
     hook_saw: list[tuple[str, list[str]]] = []
 
     def work(ctx: JobContext) -> None:
-        raise JobError("CLAUDE_TIMEOUT", "Claude didn't answer within 3 min.", {"timeout_s": 180})
+        raise JobError(
+            "CLAUDE_TIMEOUT", "Claude didn't answer within 3 minutes.", {"timeout_s": 180}
+        )
 
     def on_failed(job: Job, error: JobErrorInfo) -> None:
         hook_saw.append((error.code, hub.names()))
@@ -357,7 +359,7 @@ def test_job_error_message_and_details_pass_through_and_hook_runs_first(
     failed = hub.wait_for("job.failed")[0]
     assert failed.data["error"] == {
         "code": "CLAUDE_TIMEOUT",
-        "message": "Claude didn't answer within 3 min.",
+        "message": "Claude didn't answer within 3 minutes.",
         "details": {"timeout_s": 180},
     }
     assert hook_saw == [("CLAUDE_TIMEOUT", ["job.progress", "job.progress"])]  # before job.failed

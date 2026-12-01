@@ -198,7 +198,7 @@ def test_timeout_message_and_details(fake_claude: FakeAnthropic) -> None:
     fake_claude.messages.error = anthropic.APITimeoutError(request=REQ)
     with pytest.raises(SummaryError) as e:
         _run()
-    assert e.value.details == {"timeout_s": 180} and "within 3 min" in e.value.message
+    assert e.value.details == {"timeout_s": 180} and "within 3 minutes" in e.value.message
 
 
 def test_non_sdk_error_is_not_swallowed(fake_claude: FakeAnthropic) -> None:

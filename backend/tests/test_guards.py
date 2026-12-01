@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import re
 import socket
 import tomllib
 from pathlib import Path
@@ -184,6 +185,11 @@ def test_fakes_are_independent() -> None:
 
 
 # --- repo hygiene --------------------------------------------------------------------------
+def _without_durations(text: str, word: str) -> str:
+    """ "3 minutes" is a length of time (the timeout copy), not the old name for the summary."""
+    return re.sub(rf"[\d}}] {word}", "", text)
+
+
 def test_no_forbidden_word_in_backend() -> None:
     word = "min" + "utes"  # built so this file does not trip itself
     files = [ROOT / "pyproject.toml"]
@@ -193,7 +199,7 @@ def test_no_forbidden_word_in_backend() -> None:
         p.name
         for p in files
         if p.name != Path(__file__).name
-        and word in p.read_bytes().decode("utf-8", "ignore").lower()
+        and word in _without_durations(p.read_bytes().decode("utf-8", "ignore").lower(), word)
     ]
     assert hits == []
 

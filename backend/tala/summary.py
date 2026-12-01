@@ -106,7 +106,7 @@ def _map_error(e: anthropic.APIError) -> SummaryError:
     if isinstance(e, anthropic.APITimeoutError):
         return SummaryError(
             "CLAUDE_TIMEOUT",
-            f"Claude didn't answer within {TIMEOUT_S // 60} min. Your audio and transcript are "
+            f"Claude didn't answer within {TIMEOUT_S // 60} minutes. Your audio and transcript are "
             "saved, so nothing from the meeting is lost.",
             {"timeout_s": TIMEOUT_S},
         )
