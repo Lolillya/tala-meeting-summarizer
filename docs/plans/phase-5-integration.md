@@ -21,7 +21,7 @@
 
 1. `npm run dev` and the built app start the real backend, show "Tala is starting..." until `/health` answers, and stop it on quit. No `python.exe` is left running after quit, after a crash of the window, or after Task Manager ends Electron.
 2. The running app has no fake API. The fakes and `?scenario=` exist only in a build made with `VITE_TALA_SCENARIOS=1`. A check fails the normal build if any scenario code ships.
-3. The Playwright test `e2e/tests/flow-real-backend.spec.ts` passes. It uses the real backend with faked audio, Whisper and Claude, a temporary data folder and a temporary output folder. The existing placeholder suite still passes with `TALA_NO_BACKEND=1`.
+3. The Playwright test `e2e/tests/full-flow.spec.ts` passes. It uses the real backend with faked audio, Whisper and Claude, a temporary data folder and a temporary output folder. The existing placeholder suite still passes with `TALA_NO_BACKEND=1`.
 4. Vitest, `pytest` (default and `-m slow`), `ruff`, `pyright`, `tsc` and `eslint` all pass. `tala-contract-check` reports "Contract OK" for **both** sides.
 5. The user has run the Phase 5 lines of `docs/testing.md` once on their own PC with a real call and a real key. `README.md`, `docs/user-guide.md` (new) and `CHANGELOG.md` are current. The user has reviewed the phase.
 
@@ -97,7 +97,7 @@
     - The fakes, the scenario switch and the `?scenario=` parsing load only through `if (import.meta.env.VITE_TALA_SCENARIOS === '1') await import(...)`, so Vite drops them from a normal build.
     - `TALA_NO_BACKEND=1` needs the gated build.
     - The packaged app ignores both switches.
-  - **Packaging check:** `check-no-scenarios.mjs` runs after a normal `npm run build`. It fails if `frontend/out/` contains `scenario` or a fake-only string (`Weekly product sync`, `Maria Santos`, `createFake`). Wire it into `npm run build:check` so Phase 6 runs it before electron-builder.
+  - **Packaging check:** `check-no-scenarios.mjs` runs after a normal `npm run build`. It fails if `frontend/out/` contains `scenario` or a fake-only string (`Weekly product sync`, `first-run-welcome`, `createFake`; not `Maria Santos`, which is real placeholder copy in the Attendees box), or if `out/renderer/assets` holds more than one `.js` file (the scenario chunk). Wire it into `npm run build:check` so Phase 6 runs it before electron-builder.
 - **Done when:**
   - Vitest covers each HTTP client against a stubbed `fetch`:
     - the Bearer header is on every call except `/health`;
@@ -166,7 +166,7 @@
 
 ### F4b. Playwright: record, stop, summary appears
 - **Owner:** `qa-tester`. **Depends on:** F2, F4a. F3 isn't needed.
-- **Files:** `e2e/tests/flow-real-backend.spec.ts`, `e2e/tests/helpers.ts` (a `launchWithBackend()` helper next to `launch()`).
+- **Files:** `e2e/tests/full-flow.spec.ts`, its own launch helper (as in `backend-lifecycle.spec.ts`).
 - **Does:**
   - Launches the **gated** build with `TALA_BACKEND_MODULE=tests.e2e_server`, a temp `TALA_DATA_DIR`, a dummy `ANTHROPIC_API_KEY` and a temp Electron user-data folder, so the first-run flag and localStorage start clean.
   - Marks First run done (or walks it in a separate test) and then:
