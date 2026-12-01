@@ -2,6 +2,8 @@
 
 Short list of what Electron and the installer must do for the backend. Contract: `docs/api-contract.md` v1.1.
 
+Phase 6 tasks and decisions (CPU-only, unsigned, NSIS per-user, data kept on uninstall): `docs/plans/phase-6-packaging.md`.
+
 ## Phase 5: Electron starts and stops the backend
 
 **Start** (`python -m tala --port 0`, or the PyInstaller exe with the same arguments):
