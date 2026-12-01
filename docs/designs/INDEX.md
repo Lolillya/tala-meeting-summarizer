@@ -1,11 +1,13 @@
 # Tala screen designs (exported images)
 
-Exported from `design-system/design-system.pen` (sections `Screens · Light mode` and `Screens · Dark mode`) on 2026-11-28 by ui-designer; 11 state frames added and Meeting · Summary failed re-exported on 2026-11-28 (API contract v1.0 states). **These images are for reference; the `.pen` file is the source of truth.** Ask `ui-designer` to re-export after design changes.
+Exported from `design-system/design-system.pen` (sections `Screens · Light mode` and `Screens · Dark mode`) on 2026-11-28 by ui-designer; 11 state frames added and Meeting · Summary failed re-exported on 2026-11-28 (API contract v1.0 states); 2 start-up frames added on 2026-12-01 (flow `Start-up`). **These images are for reference; the `.pen` file is the source of truth.** Ask `ui-designer` to re-export after design changes.
 
 1280 × 800 unless the name says 960 × 600 (minimum window size). The same file name exists in `light/` and `dark/`.
 
 | Flow | Screen | File |
 |---|---|---|
+| Start-up | Start-up · Starting | `startup-starting.png` |
+| Start-up | Start-up · Not ready | `startup-not-ready.png` |
 | Record | Record · Ready | `record-ready.png` |
 | Record | Record · Recording | `record-recording.png` |
 | Record | Record · Stopping | `record-stopping.png` |
