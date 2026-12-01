@@ -195,7 +195,7 @@ curl.exe -N -H "Authorization: Bearer $env:TALA_SESSION_TOKEN" "$api/events"  # 
   - Shows in: `/events` (`job.failed`) and `GET /meetings/{id}`.
 - [ ] **Wrong key, and a slow Claude.**
   - Steps: (1) start with a made-up `ANTHROPIC_API_KEY`. (2) Optional: block `api.anthropic.com` with a Windows Firewall rule that drops packets, then Generate summary.
-  - Expect: (1) `summary_failed` with `API_KEY_INVALID`. (2) `summary_failed` with `CLAUDE_TIMEOUT` after about 3 min, and the message says "within 3 min". The transcript is kept in both cases.
+  - Expect: (1) `summary_failed` with `API_KEY_INVALID`. (2) `summary_failed` with `CLAUDE_TIMEOUT` after about 3 min, and the message says "within 3 minutes". The transcript is kept in both cases.
   - Shows in: `GET /meetings/{id}` (`error`).
 - [ ] **A real summary is honest, and only sent on request.**
   - Steps: open Resource Monitor > Network and watch the Python process. Record and transcribe a short real meeting, wait 2 min, then press Generate summary.
