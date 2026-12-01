@@ -1,3 +1,4 @@
+export type { Apis } from './apis'
 export type { TalaApi } from './tala-api'
 export * from './types'
 export { SCENARIOS, parseScenario, type Scenario } from './scenarios'
