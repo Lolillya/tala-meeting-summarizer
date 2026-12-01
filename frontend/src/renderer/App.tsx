@@ -33,6 +33,7 @@ import {
   type MeetingsScenario
 } from '@api'
 import { AppShell, type View } from '@/components/app-shell'
+import { BackendScreen } from '@/components/backend-screen'
 import { DevPanel } from '@/components/dev-panel'
 import { MeetingScreen } from '@/features/meeting/meeting-screen'
 import { FirstRun } from '@/features/first-run/first-run-screen'
@@ -41,6 +42,7 @@ import { ProcessingScreen } from '@/features/processing/processing-screen'
 import type { StoppedHandler } from '@/features/record/use-recorder'
 import { RecordScreen } from '@/features/record/record-screen'
 import { SettingsScreen } from '@/features/settings/settings-screen'
+import { useBackend } from '@/lib/use-backend'
 import { isFirstRunDone, markFirstRunDone, shouldShowFirstRun } from '@/lib/first-run'
 import { routeForRow, type Route } from '@/lib/routes'
 import { applyTheme, isThemePreference, readStoredTheme, type ThemePreference } from '@/lib/theme'
@@ -161,6 +163,7 @@ export function App() {
   // First run replaces the app on a first launch, and never shows again once it is finished.
   const [firstRun, setFirstRun] = useState(() => shouldShowFirstRun(params.get('scenario'), isFirstRunDone()))
   const apis = useFakeApis(scenario)
+  const backend = useBackend()
 
   useEffect(() => applyTheme(theme), [theme])
   useEffect(() => {
@@ -194,6 +197,10 @@ export function App() {
 
   const shellView: View = route.name === 'record' ? 'record' : route.name === 'settings' ? 'settings' : 'meetings'
   const devPanel = import.meta.env.DEV ? <DevPanel scenario={scenario} scenarios={ALL_SCENARIOS} theme={theme} onScenario={changeScenario} onTheme={setTheme} /> : null
+
+  // The window shows at once. The real screens wait for the backend (Phase 5 swaps the fakes for its HTTP client).
+  if (backend.state === 'starting') return <BackendScreen />
+  if (backend.state === 'failed') return <BackendScreen failure={backend.message} />
 
   if (firstRun) {
     return (
