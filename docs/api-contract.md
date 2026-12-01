@@ -1,6 +1,6 @@
 # Tala API contract
 
-> **Status:** v1.1 (2026-11-29): v1.0 plus clarifications from the Phase 3 build reviews (see the change log). Build against this version. It applies all 10 changes in `docs/api-contract-review.md` and the user's answers to its open questions.
+> **Status:** v1.2 (2026-12-01): v1.1 plus the Phase 5 integration decisions (see the change log). No endpoint or field was removed or renamed. Build against this version. It applies all 10 changes in `docs/api-contract-review.md` and the user's answers to its open questions.
 > **Owner:** `architect`. Only the architect edits this file. Others propose changes (see "Changing this contract").
 
 This is the single agreement between the **frontend** (Electron + React) and the **backend** (local FastAPI service). If the code and this file disagree, this file is right until it's changed through the process at the bottom. How the parts fit together is in `docs/architecture.md`.
@@ -25,7 +25,7 @@ This is the single agreement between the **frontend** (Electron + React) and the
 
 Other programs on the PC, or a web page open in a browser, could try to call `127.0.0.1`. To prevent this:
 
-1. At launch, Electron generates a random 32-byte token and passes it to the backend in the environment variable `TALA_SESSION_TOKEN`. The backend refuses to start without it. Electron also sets `TALA_ALLOWED_ORIGIN` to the app's origin.
+1. At launch, Electron generates a random 32-byte token and passes it to the backend in the environment variable `TALA_SESSION_TOKEN`. The backend refuses to start without it. Electron also sets `TALA_ALLOWED_ORIGIN` to the page's origin: `app://tala` in the built app (the renderer loads from that protocol, never `file://`, whose `"null"` origin is refused), or the dev server's origin (for example `http://localhost:5173`) under `npm run dev`. The packaged app always uses `app://tala`.
 2. Every request must send `Authorization: Bearer <token>`. Requests without it, or with a wrong one, get `401 UNAUTHORIZED`.
 3. **One exception:** `GET /meetings/{id}/audio/{track}` also accepts `?token=<token>`, because an `<audio>` element can't send headers. No other route accepts `?token=`.
 4. `GET /health` is the only route that works without the token, so Electron can check that the backend has started.
@@ -98,7 +98,7 @@ Jobs run in the background, so these never come back as an HTTP status. They app
 | `TRANSCRIPTION_INTERRUPTED` | `transcribe`, start-up recovery | `transcription_failed`       | `{ "track", "percent" }`               | Tala closed while transcribing                                                               |
 | `MODEL_DOWNLOAD_FAILED`     | `model_download`, `transcribe` | unchanged / `transcription_failed` | `{ "whisper_model" }`, plus `free_bytes` and `required_bytes` when the disk is full | The Whisper model couldn't be downloaded. Partial files are removed.                         |
 | `NO_INTERNET`               | `model_download`, `transcribe`, `summary` | unchanged / `transcription_failed` / `summary_failed` | `{}` | No connection to the model download or to Claude                          |
-| `CLAUDE_TIMEOUT`            | `summary`                      | `summary_failed`             | `{ "timeout_s": 180 }`                 | Claude didn't answer within the timeout (180 s)                                              |
+| `CLAUDE_TIMEOUT`            | `summary`                      | `summary_failed`             | `{ "timeout_s": 180 }`                 | Claude didn't answer within the timeout (180 s). `message` says "within 3 minutes" (full word, as in the design). |
 | `API_KEY_INVALID`           | `summary`                      | `summary_failed`             | `{}`                                   | Claude rejected the API key                                                                  |
 | `CLAUDE_API_ERROR`          | `summary`                      | `summary_failed`             | `{}`                                   | Any other Claude API failure (rate limit, overloaded, server error). `message` explains.     |
 | `SUMMARY_INTERRUPTED`       | (start-up recovery)            | `summary_failed`             | `{}`                                   | Tala closed while writing the summary                                                        |
@@ -140,7 +140,7 @@ Warnings aren't errors: the request succeeds, and they appear in a `warnings` li
 ```json
 {
   "code": "CLAUDE_TIMEOUT",
-  "message": "Claude didn't answer within 3 min. Your audio and transcript are saved, so nothing from the meeting is lost.",
+  "message": "Claude didn't answer within 3 minutes. Your audio and transcript are saved, so nothing from the meeting is lost.",
   "at": "2026-11-26T16:41:00Z",
   "details": { "timeout_s": 180 }
 }
@@ -292,7 +292,7 @@ Warnings aren't errors: the request succeeds, and they appear in a `warnings` li
 - `whisper_model`: one of the `whisper_models` names in `GET /settings/options`. Default `"small"`.
 - `language`: `null` (detect automatically) or a language code from `GET /settings/options`.
 - `claude_model`: one of the `claude_models` ids in `GET /settings/options`. Default `"claude-sonnet-5-5"`.
-- `output_folder`: an absolute path to a folder that exists and can be written to. Default `%USERPROFILE%\Documents\Meeting Notes`. Tala creates the default folder when it is saved through `PATCH /settings` or when the first recording starts; any other folder must already exist. `language` also accepts `""`, treated as `null`. A change affects **new** meetings only; existing meetings keep their `folder_path`.
+- `output_folder`: an absolute **drive-letter** path (it must match `^[A-Za-z]:[\\/]`, for example `C:\…` or `D:/…`) to a folder that exists and can be written to. UNC (`\\host\share`, `//host/share`), device (`\\?\`, `\\.\`) and drive-relative (`C:folder`) paths give `VALIDATION_ERROR` on `details.fields.output_folder` ("Tala needs a full folder path, like C:\Users\you\Documents."). The backend checks the form **before** any filesystem call, because touching a UNC path makes Windows sign in to that host. A stored value that isn't a drive-letter path (from an older version) is replaced by the default when settings load. Default `%USERPROFILE%\Documents\Meeting Notes`. Tala creates the default folder when it is saved through `PATCH /settings` or when the first recording starts; any other folder must already exist. `language` also accepts `""`, treated as `null`. A change affects **new** meetings only; existing meetings keep their `folder_path`.
 - `api_key_set`: **read-only**, `true` when `ANTHROPIC_API_KEY` is set. Sending it in `PATCH` is a `VALIDATION_ERROR`.
 - Not here, on purpose: the theme (frontend-only), the first-run "done" flag (frontend-only), a summary language (always English), and the prototype's echo removal, device and keep-audio options (always on, always auto, always keep).
 
@@ -424,7 +424,7 @@ Only one recording can run at a time.
 - `docx`: a Word document built from the summary sections (headings, bullets, the action-item table). Needs a summary. `docx` and `txt` use the meeting's **current** title, date and attendees; `md` keeps the header written with the summary.
 - Save to the meeting folder (`POST /meetings/{id}/export/save`) writes both files or neither; `DISK_FULL` there carries `details.free_bytes`.
 - `txt`: the summary as plain text (no `#`, `|` or `**`) followed by the transcript; without a summary, just the transcript. Needs a transcript.
-- **PDF is made by Electron** (`webContents.printToPDF` of the rendered summary). There is no `pdf` format.
+- **PDF is made by Electron** (`webContents.printToPDF` of the rendered summary). There is no `pdf` format. The PDF is the summary as shown on screen, always in the **light theme**, with no app chrome (no sidebar, tabs or buttons). User decision, 2026-12-01.
 - The download has `Content-Disposition: attachment; filename="2026-11-24 1000 Weekly product sync.md"` (Windows-safe). The frontend fetches it with the token and lets Electron show the Save dialog.
 - **Save to the meeting folder** (`POST …/export/save`) writes `summary.docx` and `summary.txt` next to `summary.md`, replacing older copies. Needs a summary.
 
@@ -443,7 +443,7 @@ Jobs are not saved. The meeting's status in SQLite is the lasting record.
 
 `GET /events`, with the same `Authorization` header. The response has `Content-Type: text/event-stream`.
 
-The browser's `EventSource` can't send headers, so the frontend reads the stream with a fetch-based client, such as `@microsoft/fetch-event-source`. It reconnects automatically. Events aren't replayed: after reconnecting, the frontend reads `GET /recordings/current`, `GET /jobs` and the meeting it shows, so it catches anything it missed.
+The browser's `EventSource` can't send headers, so the frontend reads the stream with its own small `fetch` + `ReadableStream` reader (no extra package). The app opens **one** stream and shares it between screens. It reconnects on its own. Events aren't replayed: after reconnecting, the frontend reads `GET /recordings/current`, `GET /jobs` and the meeting it shows, so it catches anything it missed.
 
 The stream starts with an SSE comment line (`: connected`); clients ignore any message with an empty event name. Each event has a type and a JSON `data` body:
 
@@ -492,11 +492,11 @@ Every state in `design-system/claude.md` and `docs/designs/`, and what drives it
 | Meeting · Transcript ready          | status `transcript_ready`; `tracks[].words`, `duration_s`, `attendees`, `Settings.claude_model` label; Generate summary = `POST /meetings/{id}/summary` |
 | Meeting · Summary (and 960 × 600)   | status `done`; `summary_markdown`, `summary_model_label`, `summary_written_at`, `actions_missing_owner_or_due`, `tracks[].talk_s` + transcript segments (Who talked), `files`, `transcript_whisper_model` (Made with) |
 | Meeting · Transcript                | `GET /meetings/{id}/transcript`; Me/Others counts from `segments`                                                                               |
-| Meeting · Audio                     | `GET /meetings/{id}/audio/{track}?token=`; `tracks[].file`, `device_name`, `size_bytes`; `folder_path`                                         |
+| Meeting · Audio                     | `GET /meetings/{id}/audio/{track}?token=`; `tracks[].file`, `device_name`, `size_bytes`; `folder_path` (shown only); Open folder = Electron IPC by meeting id (see More menu) |
 | Meeting · Summary failed            | status `summary_failed`; `error.code` (`CLAUDE_TIMEOUT` with `details.timeout_s` and `error.at`, `NO_INTERNET`, `API_KEY_INVALID`, `CLAUDE_API_ERROR`, `SUMMARY_INTERRUPTED`); Try again = `POST /meetings/{id}/summary` |
 | Meeting · Regenerate failed         | status `summary_failed` with `has_summary: true`; alert above the earlier summary, which stays; Try again = `POST /meetings/{id}/summary` |
-| Meeting · Export menu               | `GET /meetings/{id}/export?format=` `md`, `docx` or `txt`; PDF by Electron; Save to the meeting folder = `POST /meetings/{id}/export/save`                |
-| Meeting · More menu                 | Open folder = Electron `shell.openPath(folder_path)`; Edit details = `PATCH`; Delete = `DELETE`                                                 |
+| Meeting · Export menu               | `GET /meetings/{id}/export?format=` `md`, `docx` or `txt`, fetched by Electron main, which shows the Save dialog; PDF by Electron (light theme, summary only, no app chrome); Save to the meeting folder = `POST /meetings/{id}/export/save`                |
+| Meeting · More menu                 | Open folder = Electron IPC **by meeting id**: main reads `folder_path` itself from `GET /meetings/{id}` and opens it only if it is a drive-letter path (`^[A-Za-z]:[\\/]`) to an existing directory. The renderer never passes a path. Edit details = `PATCH`; Delete = `DELETE` |
 | Meeting · Edit details              | `PATCH /meetings/{id}`                                                                                                                          |
 | Meeting · Delete dialog             | `DELETE /meetings/{id}`; `MEETING_BUSY`, `FILE_IN_USE`                                                                                          |
 | Meetings · List                     | `GET /meetings?q=`; badge from `status`; row action Write summary (`transcript_ready`) and Retry (`summary_failed`) = `POST /meetings/{id}/summary`; `meeting.updated` |
@@ -513,8 +513,8 @@ Every state in `design-system/claude.md` and `docs/designs/`, and what drives it
 ## 7. Keeping both sides in sync
 
 1. **Backend:** the FastAPI request and response models (Pydantic) mirror the objects in section 3 exactly. The running backend does **not** serve `/openapi.json` (no unauthenticated schema on a local port). The schema is dumped offline: `python -m tala.openapi > docs/openapi.json` (uses `create_app().openapi()`), and the dump is committed.
-2. **Frontend types are generated, never hand-written.** Run `npx openapi-typescript docs/openapi.json -o frontend/src/api/schema.ts`. Before the backend exists, write the types once from this file.
-3. **Frontend mocks:** until the real endpoints exist, the frontend uses **MSW** (Mock Service Worker) handlers in `frontend/src/api/mocks/`. They return the example JSON from this file, including the error cases.
+2. **Frontend types are hand-written** in `frontend/src/api/*-types.ts`. They mirror section 3 and are covered by tests. They are not generated: generating `schema.ts` now would rewrite every import with no gain for the user. Drift is caught by `tala-contract-check` against `docs/openapi.json`, and the settings client copies only the known `Settings` fields, so a stray field never reaches the screens.
+3. **Frontend fakes:** in-memory fakes in `frontend/src/api/fake/` and the `?scenario=` switch, built only with `VITE_TALA_SCENARIOS=1`. A normal build contains no fake and no scenario code, and `npm run build:check` fails if one ships.
 4. **Checks:** `qa-tester` adds a backend test that every route in section 4 exists with the right method and status codes. `code-reviewer` runs the `tala-contract-check` skill before each commit that touches `frontend/src/api/` or the backend routes.
 
 ---
@@ -534,3 +534,4 @@ Every state in `design-system/claude.md` and `docs/designs/`, and what drives it
 | 0.1 (draft) | 2026-11-28 | First draft, for architect review                                                                                                                                                                                                                                                                       |
 | 1.0         | 2026-11-28 | Applied the 10 changes in `docs/api-contract-review.md` and the user's answers: transcribe and summary split (summary only on request), "minutes" renamed to "summary" everywhere, per-track progress and talk time, `me`/`others` speakers, device states and sound check, imports and paging cut, full error codes, Settings trimmed (no summary language), export md/docx/txt + Save to folder (PDF by Electron). Added `POST /shutdown`, no folder rename on edit, `actions_missing_owner_or_due`, sound-check timeout, "made with" fields, screen-state map. |
 | 1.1         | 2026-11-29 | Clarifications from Phase 3 build reviews, no endpoint removed: `BAD_REQUEST` and `METHOD_NOT_ALLOWED` codes; `INTERNAL_ERROR` `details.request_id`; schema dumped offline (`docs/openapi.json`); queued jobs have null `stage`/`tracks`; ping after 15 s quiet and the `: connected` comment; stop reason `"error"`; POST /recordings limits and `details.devices`; POST /soundcheck 409s; blocked mic = registry Deny or errno -9999; Try again allowed for stale rows and clears `error`; `TrackInfo.words` is raw; summary `DISK_FULL`; POST /summary check order; timeout text "within 3 min"; delete keeps files Tala didn't create (user decision).; base URL: backend picks the port and prints `TALA_PORT=<n>`, exit codes 2 and 3; `HEAD` on the audio route; R1: `ErrorResponse` schema and the three plain-text server refusals, `writing_summary` starts when the job runs, disk-full details on `MODEL_DOWNLOAD_FAILED`, Claude base URL fixed |
+| 1.2         | 2026-12-01 | Phase 5 integration, nothing removed or renamed: `TALA_ALLOWED_ORIGIN` is `app://tala`, or the dev server's origin under `npm run dev`; `output_folder` must be a drive-letter path (UNC and device paths give `VALIDATION_ERROR`, checked before any filesystem call; a stored non-drive value falls back to the default); `CLAUDE_TIMEOUT` text "within 3 minutes" (user decision); Open folder is Electron IPC by meeting id, main reads `folder_path` and opens only an existing drive-letter directory (user decision); PDF = the summary as on screen, light theme, no app chrome (user decision); one shared SSE stream with a built-in reader; §7.2 types hand-written, not generated; §7.3 in-memory fakes behind `VITE_TALA_SCENARIOS=1`, no MSW |

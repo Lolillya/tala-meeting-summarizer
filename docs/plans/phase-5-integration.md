@@ -5,8 +5,17 @@
 
 ## Where we are (2026-12-01)
 
-- **F1** is being built by `frontend-dev`. Nothing else has started.
-- **May start now, alongside F1:** F5a (backend), F4a (backend), A1 (contract and architecture doc).
+- **F1** is being built by `frontend-dev`.
+- **F5a** and **F4a** are built by `backend-dev`, waiting for review (Q, R, commit).
+- **A1** is done: contract v1.2 and `docs/architecture.md` (2026-12-01).
+- **F5b** may start now (A1 is done). F2 waits for F1.
+
+## User decisions (2026-12-01)
+
+1. **PDF export** is the summary as shown on screen, always in the light theme, with no app chrome (sidebar, tabs, buttons). Electron makes it (F3).
+2. **Open folder:** no "under the output folder" check. Electron main resolves `folder_path` by meeting id itself and opens only an existing directory with a drive-letter path. The renderer never chooses the path (F3).
+3. **One real Claude call** in the manual Phase 5 check is OK (Q gate, below).
+4. **Timeout message** says "3 minutes" (full word), as in the design (F5b). The lead adds that exception to `tala-ui-copy`.
 
 ## Definition of done for Phase 5
 
@@ -113,12 +122,12 @@
     - It takes **only the basename** of the `Content-Disposition` file name (RFC 5987 `filename*` first) and strips anything Windows refuses.
     - It opens `dialog.showSaveDialog` with that as `defaultPath` in Documents, and writes the bytes where the user picks.
     - It returns the saved file name, or `null` if the user cancels.
-  - **Export PDF** (`tala:export-pdf`, input `{meetingId}`): runs `webContents.printToPDF` on the app window. A `@media print` stylesheet shows only the summary article, in the light theme with no app chrome. The save dialog and the file name work as for the other formats (title from `GET /meetings/{id}`). Nothing is sent to the backend.
+  - **Export PDF** (`tala:export-pdf`, input `{meetingId}`): runs `webContents.printToPDF` on the app window. A `@media print` stylesheet shows only the summary article, as on screen, **always in the light theme** (also when the app runs dark), with no app chrome: no sidebar, tabs or buttons (user decision 1). The save dialog and the file name work as for the other formats (title from `GET /meetings/{id}`). Nothing is sent to the backend.
   - **Open folder by meeting id** (`tala:open-folder`, input `{meetingId}`):
     - Main reads `folder_path` itself from `GET /meetings/{id}`.
     - It checks that the path is a drive-letter path (`^[A-Za-z]:[\\/]`, which rules out UNC and device paths) and an existing **directory** (`fs.stat`).
     - Only then does it call `shell.openPath`.
-    - **Decision:** no "under the current output folder" check. Meetings keep their folder when the output folder changes (contract §3), so that check would break Open folder for older meetings. The renderer can't choose the path, and a directory can't be run.
+    - **User decision 2:** no "under the current output folder" check. Meetings keep their folder when the output folder changes (contract §3), so that check would break Open folder for older meetings. The renderer can't choose the path, and a directory can't be run.
   - **Folder picker** (`tala:pick-folder`): returns `dialog.showOpenDialog({properties: ['openDirectory', 'createDirectory']})`'s first path, or `null`. The renderer then calls `PATCH /settings`, and the backend validates it (F5a).
   - **Notifications** (`tala:notify`, input `{kind: 'transcript' | 'summary', meetingId}`):
     - The renderer calls it on `job.done` for `transcribe` and `summary`, but only when the window isn't focused.
@@ -132,12 +141,13 @@
     - open-folder refuses `\\host\share\x`, `\\?\C:\x`, a file, and a missing folder, and calls `openPath` only for a directory;
     - each handler ignores a sender that isn't the app page;
     - the picker returns exactly what the dialog gave.
-  - The PDF opens and shows Overview and the action-item table.
+  - The PDF opens and shows Overview and the action-item table, in the light theme while the app is dark, with no sidebar, tabs or buttons.
 
 ## F4. End-to-end test on a fake backend
 
 ### F4a. Test-only backend entry
-- **Owner:** `backend-dev`. **Depends on:** none. **May start now.**
+- **Status:** built by `backend-dev` (2026-12-01), waiting for review (Q-F4a, R-F4a, commit).
+- **Owner:** `backend-dev`. **Depends on:** none.
 - **Files:** `backend/tests/e2e_server.py`, `backend/tests/test_e2e_server.py`.
 - **Reuses:** `tests/fakes/audio.py`, `whisper.py`, `claude.py`, the patch points from `tala-test-mocks`, and `tala.__main__.main()`.
 - **Does:** Electron runs it as `python -m tests.e2e_server --port 0`, with `TALA_BACKEND_MODULE=tests.e2e_server` and cwd `backend/`. Before it calls `main()`, it:
@@ -174,7 +184,8 @@
 ## F5. Backend and contract follow-ups
 
 ### F5a. Output folder: drive-letter paths only
-- **Owner:** `backend-dev`. **Depends on:** none. **May start now.**
+- **Status:** built by `backend-dev` (2026-12-01), waiting for review (Q-F5a, R-F5a, commit). Contract v1.2 §3 describes it.
+- **Owner:** `backend-dev`. **Depends on:** none.
 - **Files:** `backend/tala/config.py` (`validate_output_folder`), `backend/tests/test_config.py`, `backend/tests/test_api_settings.py`.
 - **Does:**
   - Refuse any path that doesn't match `^[A-Za-z]:[\\/]` with the existing "Tala needs a full folder path, like C:\Users\you\Documents." message. The check runs **before** any filesystem call: `is_dir()` on `\\host\share` makes Windows try to sign in to that host, which can leak an NTLM hash.
@@ -183,12 +194,13 @@
 
 ### F5b. Timeout copy
 - **Owner:** `backend-dev`. **Depends on:** A1.
-- **Decision:** the design's copy fix wins: "Claude didn't answer within **3 minutes**" (`design-system/claude.md`). The frontend already builds it from `details.timeout_s`. The backend's fallback `message` gets the same words, so there is one string.
+- **User decision 4:** the design's copy fix wins: "Claude didn't answer within **3 minutes**" (`design-system/claude.md`). The frontend already builds it from `details.timeout_s`. The backend's fallback `message` gets the same words, so there is one string.
 - **Files:** `backend/tala/summary.py` and the tests that assert "within 3 min" (`test_summary_probes.py`, `test_events_jobs.py`).
 - **Done when:** grep finds no "within 3 min." in `backend/`.
 - **Lead task (in `.claude/`, outside architect's write area):** update the example in `.claude/skills/tala-ui-copy/SKILL.md` line 93 to "3 minutes".
 
 ### A1. Contract v1.2 and architecture doc
+- **Status:** done 2026-12-01. Contract v1.2 (change-log line added) and `docs/architecture.md` §1.1, §1.2 and decisions 22–32. User decisions 1, 2 and 4 are in both. Also reworded §5: one shared SSE stream, read by Tala's own parser.
 - **Owner:** `architect`. **Depends on:** none. **May start now.** None of these changes breaks either side, so the user doesn't need to approve them (§8.3). Tell `frontend-dev` and `backend-dev` when it's done.
 - **`docs/api-contract.md`:**
   - §6 "Meeting · More menu" and "Meeting · Audio": Open folder is an Electron IPC call **by meeting id**. Main reads `folder_path` itself; the renderer never passes a path.
@@ -208,7 +220,7 @@
   - Runs every suite the feature touches, plus the placeholder e2e suite.
   - Checks the feature's "done when" items itself, using `verification-before-completion`.
   - Adds missed tests.
-  - Adds manual Windows checks to `docs/testing.md` under "Phase 5". F1 already has a line there. Add: kill Electron in Task Manager and confirm `python.exe` exits; first launch after a reboot (cold start under 60 s); Defender real-time scan on; turn microphone access off in Windows and check the blocked state on the real backend; a real call with a real key through Generate summary; export each format; Open folder for a meeting made before an output-folder change.
+  - Adds manual Windows checks to `docs/testing.md` under "Phase 5". F1 already has a line there. Add: kill Electron in Task Manager and confirm `python.exe` exits; first launch after a reboot (cold start under 60 s); Defender real-time scan on; turn microphone access off in Windows and check the blocked state on the real backend; a real call with a real key through Generate summary (**exactly one real Claude call is OK for this check**, user decision 3; every automated test keeps the fake); export each format, and check the PDF is light with no app chrome while the app is dark; Open folder for a meeting made before an output-folder change.
 - **R (code-reviewer):** gives "OK to commit" after `tala-contract-check` and `security-and-hardening`. For this phase it checks especially:
   - the token never appears in logs, URLs other than audio, or IPC replies;
   - no path crosses IPC from the renderer;
