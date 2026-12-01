@@ -59,6 +59,14 @@ Run before each release, on Windows 10 and 11 if possible. Tick consent every ti
 - [ ] Narrator reads "Recording", "Saving audio" and the alerts when they appear.
 - [ ] The whole Record screen can be used with the keyboard alone.
 
+**Export, folders and notifications (Phase 5)**
+- [ ] Export a finished meeting as PDF (**Export**, then **PDF**), and open it in a PDF reader. Check that **Overview** comes first and reads as it does on screen, that the action-item table is complete with no cut-off text, and that page breaks fall between sections, not inside a table row or a heading. Check that there is no sidebar, no tabs and no buttons, and that it uses light colours even with Tala in the Dark theme.
+- [ ] For each format (Markdown, Word, PDF, Plain text), press **Export**, then **Cancel** in the Save dialog. No file is written.
+- [ ] Press **Open folder** on a meeting. The meeting's folder opens in File Explorer. Then move that folder and press **Open folder** again: Tala says "Tala can't find this meeting's folder. It may have been moved or deleted."
+- [ ] **Settings**, then **Change**: the Windows folder picker opens, and the chosen folder appears in the **Folder** box.
+- [ ] Real Windows notification (Phase 6 installed build only; check `docs/packaging-notes.md` first). With Tala in the background, let a summary finish. A **Summary ready** notification appears with the meeting title, and no transcript text. Click it: Tala comes to the front and opens that meeting. Repeat with a transcript (**Transcript ready**).
+- [ ] No notification appears while Tala's window is in front.
+
 ## Backend (Phase 3): manual Windows checks
 
 The automated backend suite fakes the microphone, speakers, Whisper and Claude. These checks need a real Windows PC. Until Electron starts the backend (Phase 5), you drive the backend by hand. Run them once, and tick consent every time (`consent_confirmed: true`).
