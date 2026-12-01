@@ -10,7 +10,9 @@
     "preview": "electron-vite preview",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "node scripts/vitest.mjs run"
+    "test": "node scripts/vitest.mjs run",
+    "build:e2e": "node scripts/build-e2e.mjs",
+    "build:check": "electron-vite build && node scripts/check-no-scenarios.mjs"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.0",
