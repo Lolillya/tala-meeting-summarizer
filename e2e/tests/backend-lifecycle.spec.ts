@@ -119,10 +119,10 @@ test.afterAll(() => {
 test('reaches ready: starting screen, then the app, /health 200, page is app://tala', async () => {
   dataDir = fresh()
   const { page, pid } = await launch({ TALA_BACKEND_MODULE: 'tests.e2e_server', TALA_DATA_DIR: dataDir })
-  await expect(page.getByText('Tala is starting...')).toBeVisible()
-  await expect(page.getByRole('status')).toHaveText('Tala is starting...')
+  await expect(page.getByText('Tala is starting…')).toBeVisible()
+  await expect(page.getByRole('status')).toHaveText('Tala is starting…')
   const s = await readyState(page)
-  await expect(page.getByText('Tala is starting...')).toHaveCount(0)
+  await expect(page.getByText('Tala is starting…')).toHaveCount(0)
   expect(page.url()).toBe('app://tala/index.html')
   expect((await fetch(`${s.baseUrl}/api/v1/health`)).status).toBe(200)
   expect(s.baseUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)

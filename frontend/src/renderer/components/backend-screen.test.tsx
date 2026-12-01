@@ -10,7 +10,10 @@ afterEach(() => {
 describe('BackendScreen', () => {
   it('says Tala is starting, as a status', () => {
     render(<BackendScreen />)
-    expect(screen.getByRole('status')).toHaveTextContent('Tala is starting...')
+    expect(screen.getByRole('status')).toHaveTextContent('Tala is starting…')
+    expect(screen.getByRole('status')).not.toHaveClass('text-live')
+    expect(screen.getByRole('progressbar', { name: 'Starting Tala' })).toBeInTheDocument()
+    expect(screen.getByText('This can take up to a minute the first time.')).toBeInTheDocument()
   })
 
   it('shows the failure with Try again and Quit', async () => {
