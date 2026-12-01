@@ -34,7 +34,9 @@ Order inside the backend: stop the sound check, stop the recording (files closed
 
 - Call `app.setAppUserModelId(<electron-builder appId>)` early in startup, matching the Start-menu shortcut. Without it, toasts show as "electron.app.Electron" and clicking one may not open Tala. Check by hand after installing: a summary finishing while Tala is in the background shows a Tala toast, and clicking it opens that meeting.
 
-## Phase 6: PyInstaller (not built yet)
+## Phase 6: PyInstaller (built in P1: `backend/tala-backend.spec`, `backend/scripts/build-backend.ps1`)
+
+- **Python 3.14** (python.org, never Microsoft Store Python). `requires-python` is `>=3.12,<3.15`: onnxruntime has no 3.15 wheel yet. 3.13 gets no more bug fixes or installers. The P1 bundle was built on 3.14.10 and is 292 MB before compression.
 
 Hidden data and binaries the bundle must include, or transcription fails at run time:
 
@@ -44,7 +46,9 @@ Hidden data and binaries the bundle must include, or transcription fails at run 
 - `av` (PyAV) and its bundled FFmpeg DLLs: `collect_all("av")`.
 - `pyaudiowpatch` (the `_portaudiowpatch` extension).
 - uvicorn picks its loop, protocol and lifespan classes by name, so PyInstaller misses them: add `uvicorn.logging`, `uvicorn.loops.auto`, `uvicorn.protocols.http.auto`, `uvicorn.lifespan.on` as hidden imports.
-- Open question for Phase 6: CUDA. The cuBLAS and cuDNN DLLs are large (hundreds of MB) and need an NVIDIA GPU. Until decided they are not bundled, and the CUDA warm-up falls back to CPU. Decide: CPU-only installer, or an optional GPU download.
+- `hf_xet` dist-info: `copy_metadata("hf_xet")`. huggingface_hub decides whether to use xet by finding that dist-info, so without it the frozen app would fall back to plain HTTP downloads and behave differently from dev.
+- **No certifi needed at run time.** anthropic and huggingface_hub go through httpx2 → httpcore2 → `truststore`, which checks TLS against the Windows certificate store. So corporate TLS-inspection proxies (their root certificate is in the Windows store) work, and `cacert.pem` is correctly absent from `_internal/`. Don't add certifi's CA bundle: a bundled CA file would ignore those company certificates.
+- **CUDA: decided (D1, 2026-12-01): CPU-only installer.** The cuBLAS and cuDNN DLLs (hundreds of MB, NVIDIA only) are not bundled, and the CUDA warm-up falls back to CPU. An optional GPU download is post-MVP.
 - The Whisper model is never bundled: it downloads once into `%LOCALAPPDATA%\Tala\models` (`transcription.models_dir()`). `tala/__init__.py` sets `HF_HOME` to `%LOCALAPPDATA%\Tala\hf` for anything else Hugging Face caches, and turns off Hugging Face telemetry and the ambient token (`HF_HUB_DISABLE_TELEMETRY`, `HF_HUB_DISABLE_IMPLICIT_TOKEN`, `HF_XET_TELEMETRY_ENABLED`). A value the user set wins.
 - Use a one-folder build, not one-file: one-file unpacks to a temp folder on every start and blows the 60 s poll budget.
 - The package version in the bundle metadata feeds `/health`: include `tala` dist-info (`copy_metadata("tala")`).

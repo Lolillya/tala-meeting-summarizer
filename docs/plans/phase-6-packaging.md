@@ -16,8 +16,9 @@
   - P3: `pip install -e` has no lock or constraints file, so CI can pick newer versions inside the ranges than the ones tested here. Consider pinning the tested versions for the release build.
   - P3: the build writes PyInstaller's cache to `%LOCALAPPDATA%\pyinstaller` and pip's to `%LOCALAPPDATA%\pip\cache`. Fine for CI; set `PYINSTALLER_CONFIG_DIR` if that matters locally.
   - P3: check that the `windows-latest` runner has a text-to-speech voice (the smoke test needs one).
-  - P-b in this plan says the bundle needs certifi. It doesn't: httpx2 uses `truststore` and the Windows certificate store (so corporate TLS-inspection proxies work). A1 corrects this.
-- **Next:** P2a (icon export, ui-designer), then P2b (installer config, frontend-dev). A1 (architect) can run alongside.
+  - ~~P-b in this plan says the bundle needs certifi.~~ Corrected by A1: anthropic and huggingface_hub use httpx2 → httpcore2 → `truststore` and the Windows certificate store (so corporate TLS-inspection proxies work). `cacert.pem` is correctly absent.
+- **A1 done** (architect, 2026-12-01): `docs/architecture.md` has the Packaging component, the installed layout, decisions 33–48 (D1–D7, P-a to P-i) plus 49 (Python 3.14) and 50 (truststore, `hf_xet`), and the Phase 6 risks. `docs/packaging-notes.md` closes the CUDA question (D1) and records truststore, `hf_xet` and Python 3.14. No contract change; the lead tells `frontend-dev` and `backend-dev` when they next start (no teammates were running to message).
+- **Next:** P2a (icon export, ui-designer), then P2b (installer config, frontend-dev).
 - **Phase 5:** complete (the user moved on). Its manual checks are still open; see "Open from Phase 5".
 
 ## User decisions (2026-12-01, all as recommended)
@@ -38,7 +39,7 @@
 | # | Decision | Why |
 |---|---|---|
 | P-a | **Installer resources live in `frontend/resources/`**, set with electron-builder `directories.buildResources: resources`, not the default `build/`. | The root `.gitignore` ignores `build/` everywhere, so an icon in `frontend/build/` would never be committed. |
-| P-b | **Bundle smoke test through the real API only.** The shipped exe gets no test-only flag. The test seeds a "crashed" meeting with the dev venv's own `tala.storage`, then lets the bundle's start-up recovery and **Try again** (`POST /meetings/{id}/transcribe`) transcribe it. | Missing DLLs and data files show up only at run time. This path runs recovery, 16 kHz conversion, PyAV decode, VAD onnx, ctranslate2 and the model download (TLS through `certifi`) inside the frozen exe, and it adds nothing to the product. |
+| P-b | **Bundle smoke test through the real API only.** The shipped exe gets no test-only flag. The test seeds a "crashed" meeting with the dev venv's own `tala.storage`, then lets the bundle's start-up recovery and **Try again** (`POST /meetings/{id}/transcribe`) transcribe it. | Missing DLLs and data files show up only at run time. This path runs recovery, 16 kHz conversion, PyAV decode, VAD onnx, ctranslate2 and the model download (TLS through httpx2 and `truststore`, which uses the Windows certificate store; no certifi) inside the frozen exe, and it adds nothing to the product. |
 | P-c | **Speech for the smoke test comes from Windows' own text-to-speech** (`System.Speech` in PowerShell), made at test time. | `*.wav` is gitignored, and a sine tone gives VAD nothing to keep. SAPI is built into Windows and is free, so the test can check that a known word appears in `transcript.txt`. |
 | P-d | **One version everywhere.** The workflow fails unless the tag `vX.Y.Z` equals `frontend/package.json` `version` and `backend/pyproject.toml` `version`. `/health` reports the bundle's version. | Three places hold the version, and a mismatch would ship a wrong `/health` or installer name with no error. |
 | P-e | **From v0.1.0 on, the stored formats are released.** That covers SQLite schema V1, `settings.json` fields and the meeting-folder layout. `storage.py` says V1 "is still edited in place"; after the tag, every schema change is a new numbered migration. | Users who install 0.1.0 keep their `tala.db` across reinstalls (D4). Editing V1 in place after that would break their history. |
@@ -115,7 +116,7 @@
     - `pyaudiowpatch`, with its `_portaudiowpatch` extension;
     - hidden imports `uvicorn.logging`, `uvicorn.loops.auto`, `uvicorn.protocols.http.auto` and `uvicorn.lifespan.on`;
     - `copy_metadata("tala")`, so `/health` reports the version.
-    - Check that python-docx's `templates/default.docx` and `certifi`'s CA bundle are inside (pyinstaller-hooks-contrib normally does this). The smoke test proves both.
+    - Check that python-docx's `templates/default.docx` is inside (pyinstaller-hooks-contrib normally does this). The smoke test proves it. (Corrected by A1: certifi's CA bundle is **not** needed. TLS goes through `truststore` and the Windows certificate store, so `cacert.pem` is correctly absent.)
     - Output goes to `backend/dist/tala-backend/` (`tala-backend.exe` plus `_internal/`). That is the folder electron-builder copies to `resources/backend`.
   - **`build-backend.ps1`:**
     1. Uses `backend\.venv\Scripts\python.exe`.

@@ -1,6 +1,6 @@
 # Tala architecture
 
-> **Owner:** `architect`. Last updated 2026-12-01, with API contract v1.2 (Phase 5 integration, `docs/plans/phase-5-integration.md`).
+> **Owner:** `architect`. Last updated 2026-12-01, with API contract v1.2 (Phase 5 integration, `docs/plans/phase-5-integration.md`) and the Phase 6 packaging decisions (`docs/plans/phase-6-packaging.md`, `docs/packaging-notes.md`). Phase 6 changes nothing in the contract.
 > **Binding inputs:** `.claude/CLAUDE.md` (principles and stack), `docs/api-contract.md` v1.2 (the only frontend–backend agreement), `design-system/claude.md` (what the designs decided).
 
 Tala is one Windows desktop app for one person on one PC. There are no servers, accounts or cloud storage. The only thing that leaves the PC is transcript text sent to the Claude API, and only after the user presses Generate summary.
@@ -48,6 +48,7 @@ Tala is one Windows desktop app for one person on one PC. There are no servers, 
 | e2e fake backend (`backend/tests/e2e_server.py`) | `backend-dev` | The real backend with faked audio, Whisper and Claude, for Playwright (§1.2). Never packaged. |
 | FastAPI backend (`backend/tala/`) | `backend-dev` | Package `tala`, run as `python -m tala --port <n>`; tests in `backend/tests/`. |
 | Contract | `architect` | `docs/api-contract.md`. |
+| Packaging (Phase 6) | `backend-dev` (bundle, release workflow), `frontend-dev` (installer) | PyInstaller one-folder console build `tala-backend.exe` (`backend/tala-backend.spec`, `backend/scripts/build-backend.ps1`, python.org Python 3.14); electron-builder NSIS per-user installer (`frontend/electron-builder.yml`, `npm run dist`) that copies the bundle to `resources/backend`; `.github/workflows/release.yml` builds a `v*` tag into a draft GitHub Release. Details: `docs/packaging-notes.md`, `docs/plans/phase-6-packaging.md`. |
 
 ### 1.1 Electron main process (Phase 5)
 
@@ -138,12 +139,16 @@ tala/
 │   ├── api-contract-review.md
 │   ├── architecture.md      this file
 │   ├── openapi.json         offline schema dump (python -m tala.openapi)
-│   ├── plans/               phase plans (phase-3-backend.md, phase-5-integration.md)
+│   ├── packaging-notes.md   what Electron and the bundle must do for the backend
+│   ├── plans/               phase plans (phase-3-backend.md, phase-5-integration.md, phase-6-packaging.md)
 │   ├── testing.md           manual Windows checklist (qa-tester)
 │   └── designs/             PNG exports of the 25 screens
 ├── prototype/               meeting_recorder.py (reference only; reused, not run)
+├── .github/workflows/release.yml   v* tag → build, test, draft release (Phase 6 P3)
 ├── backend/
-│   ├── pyproject.toml
+│   ├── pyproject.toml       requires-python >=3.12,<3.15; build extra = pyinstaller
+│   ├── tala-backend.spec    PyInstaller one-folder console build
+│   ├── scripts/build-backend.ps1   refuses Store Python; output dist/tala-backend/ (never committed)
 │   ├── tala/
 │   │   ├── __main__.py      python -m tala --port <n>
 │   │   ├── config.py  storage.py  audio_files.py  devices.py  recording.py
@@ -152,6 +157,8 @@ tala/
 │   │   └── api/             app.py, errors.py, security.py, routes_*.py
 │   └── tests/               pytest; fakes/ for PyAudio, Whisper, Anthropic; e2e_server.py
 ├── frontend/
+│   ├── electron-builder.yml NSIS per-user installer config (Phase 6 P2b)
+│   ├── resources/           installer resources: icon.png (not build/, which .gitignore ignores)
 │   └── src/
 │       ├── main/            Electron main: backend spawn and quit, app://tala, IPC handlers
 │       ├── preload/         the tala.* bridge (no paths in, only backend URL and token out)
@@ -164,11 +171,28 @@ tala/
 
 ### On the user's PC
 
+Program files (Phase 6 installer; replaced on install and removed on uninstall):
+
 ```
+%LOCALAPPDATA%\Programs\<Tala>\      per-user, no admin prompt (exact folder name recorded in P2b)
+├── Tala.exe                         Electron, fuses set (decision 46)
+└── resources\
+    ├── app.asar                     main, preload and renderer
+    └── backend\                     the PyInstaller one-folder build (cwd of the backend)
+        ├── tala-backend.exe         console exe, started hidden with --port 0
+        └── _internal\               Python 3.14, faster-whisper, ctranslate2, onnxruntime, PyAV + FFmpeg DLLs, PyAudioWPatch
+```
+
+User data (never removed by uninstall, decision 36):
+
+```
+%APPDATA%\Tala\                      Electron's own data: first-run flag, theme, Chromium caches
+
 %LOCALAPPDATA%\Tala\                 (TALA_DATA_DIR overrides it, used by tests)
 ├── settings.json                    written atomically (temp file, then replace)
 ├── tala.db                          SQLite, WAL mode, schema version in PRAGMA user_version
-├── models\                          Whisper models (small ≈ 0.5 GB)
+├── models\                          Whisper models (small ≈ 0.5 GB), downloaded, never bundled
+├── hf\                              HF_HOME for anything else Hugging Face caches
 └── logs\tala.log                    no API key, no token, no query strings, no transcript text
 
 %USERPROFILE%\Documents\Meeting Notes\        (Settings › Storage › Folder)
@@ -217,6 +241,29 @@ tala/
 | 31 | **Types hand-written, not generated** (contract §7.2). | The Phase 4 types already mirror the contract with tests; generating would rewrite every import for no user gain. `tala-contract-check` and the six-field settings copy catch drift. |
 | 32 | **e2e runs the real backend with faked hardware and Claude, temp folders only, and a localhost-only socket guard.** | Proves the real HTTP and SSE path without a mic, a GPU, a key or network, and can't touch the user's Documents or call Claude by mistake. |
 
+Phase 6 (packaging) decisions. D1–D7 are user decisions; P-a to P-i are the architect's. Full detail in `docs/plans/phase-6-packaging.md`.
+
+| # | Decision | Why |
+|---|---|---|
+| 33 | **CPU-only installer** (D1). cuBLAS and cuDNN aren't bundled; the CUDA warm-up falls back to CPU. An optional GPU download is post-MVP. | The CUDA DLLs add hundreds of MB and help only NVIDIA owners. `tiny`/`base` and "Use base model" cover slow PCs. |
+| 34 | **Unsigned for v0.1.0** (D2). The user guide explains SmartScreen's "More info → Run anyway". | A code-signing certificate is a paid service. |
+| 35 | **NSIS, per-user, no admin prompt** (D3), under `%LOCALAPPDATA%\Programs\`, with a Start-menu shortcut. | One user on one PC; no UAC prompt, and updates never need an administrator. |
+| 36 | **Uninstall never deletes user data** (D4): the meetings folder, `%LOCALAPPDATA%\Tala` and `%APPDATA%\Tala`. `deleteAppDataOnUninstall: false`, no custom NSIS removal script. | Meetings are the user's work. A reinstall must find its history again. |
+| 37 | **No auto-update** (D5): no update server, no `electron-updater`, no `latest.yml`. | No server to run; new versions come from GitHub Releases. |
+| 38 | **MIT license** for Tala (D6). Copied skills keep their own licenses. | Simple, free, and compatible with every bundled component (FFmpeg's LGPL is met by its notice and separate DLLs). |
+| 39 | **A `v*` tag builds on GitHub Actions `windows-latest`, runs the tests and attaches the installer to a draft release** (D7). The user publishes. Build output is never committed. | Free for the repo; a reproducible build from a clean runner; a human decides what ships. |
+| 40 | **Installer resources live in `frontend/resources/`** (`directories.buildResources: resources`), not `build/` (P-a). | The root `.gitignore` ignores `build/` everywhere, so an icon there would never be committed. |
+| 41 | **The bundle smoke test drives the real API only** (P-b). It seeds a "crashed" meeting, lets start-up recovery and Try again transcribe it, downloads `tiny`, exports Word and shuts down. The exe gets no test-only flag. | Missing DLLs and data files show only at run time. This path exercises recovery, PyAV, the VAD onnx, ctranslate2, the xet model download and TLS through `truststore` (Windows certificate store, no certifi) inside the frozen exe. |
+| 42 | **Smoke-test speech comes from Windows text-to-speech at test time** (P-c). | `*.wav` is gitignored and a tone gives VAD nothing to keep. SAPI is built in and free, so the test can look for a known word. |
+| 43 | **One version everywhere** (P-d): the tag, `frontend/package.json` and `backend/pyproject.toml` must match, or the workflow fails. `/health` reports the bundle's version (`copy_metadata("tala")`). | A mismatch would ship a wrong `/health` or installer name with no error. |
+| 44 | **From v0.1.0 the stored formats are released** (P-e): SQLite schema V1, `settings.json` fields and the meeting-folder layout. Every later schema change is a numbered migration. | Users keep `tala.db` across reinstalls (36); editing V1 in place would break their history. |
+| 45 | **PyInstaller one-folder, console exe, no UPX, no `tkinter`** (P-f). Electron starts it with `windowsHide: true`. | UPX raises antivirus false positives and can break native DLLs. One-file unpacks to temp on every start (60 s budget). A windowed build loses stdin and stdout, which the port handshake and the stdin-close shutdown need. |
+| 46 | **Electron fuses** (P-g): `RunAsNode`, `EnableNodeOptionsEnvironmentVariable` and `EnableNodeCliInspectArguments` off, `OnlyLoadAppFromAsar` on. | Built into electron-builder. An installed `Tala.exe` can't be reused as a Node runtime or inspected from outside to read the session token. |
+| 47 | **Only two new build-only dependencies** (P-h): `pyinstaller` (backend `build` extra) and `electron-builder` (frontend devDependency). | Both free and open source. PyInstaller's bootloader exception lets Tala ship the built exe under MIT. |
+| 48 | **Release upload with the preinstalled `gh` CLI and the built-in `GITHUB_TOKEN`**; electron-builder runs with `--publish never`; only GitHub's own actions (P-i). | No secrets to set up, no third-party action that can change under us, no update feed (37). |
+| 49 | **The bundle targets python.org Python 3.14**; `requires-python` is `>=3.12,<3.15`. `build-backend.ps1` refuses Microsoft Store Python and versions outside 3.12–3.14. | 3.13 gets no more bug fixes or installers; onnxruntime has no 3.15 wheel. Store Python gives Python its own mic switch and redirects `%LOCALAPPDATA%`. |
+| 50 | **TLS uses the Windows certificate store, not certifi.** anthropic and huggingface_hub go through httpx2 → httpcore2 → `truststore`; no `cacert.pem` is bundled. `hf_xet` dist-info is bundled so model downloads use xet as in dev. | Corporate TLS-inspection proxies put their root in the Windows store, so the Claude call and the model download work behind them. A bundled CA file would ignore that root. |
+
 ## 5. Risks
 
 | Risk | Mitigation |
@@ -237,4 +284,17 @@ tala/
 | UNC output folder leaks an NTLM hash | Drive-letter check before any filesystem call (backend); same check in Open folder (main) |
 | Fakes ship in the installer | Build-time gate plus `build:check` |
 | Token exposed to a compromised renderer | Accepted: the renderer needs it. Limited by CSP, Markdown rendered with raw HTML off, and no path over IPC |
+| Defender flags or slows the unsigned PyInstaller exe (Phase 6) | One-folder, no UPX (45); P4 check with Defender on. If flagged, ask the user before submitting the file to Microsoft. No paid certificate (34). |
+| SmartScreen warning scares the user | README and user guide explain "More info → Run anyway" (34) |
+| PyInstaller misses a DLL or data file (shows only at run time) | Bundle smoke test (41) locally and in CI |
+| Installer larger than expected (estimate 200–300 MB; P1 bundle is 292 MB before compression) | P2b records real sizes; check `_internal/` for a stray big package before shipping |
+| Build made from Store Python, or PyAV 19 slips in | `build-backend.ps1` refuses Store Python (49); `av>=18,<19` pin, PyAV decode test, smoke test in CI |
+| CI picks newer dependency versions than the ones tested locally | P3 considers pinning the tested versions for the release build |
+| Uninstall or reinstall deletes meetings | 36; code-review check; P4 uninstall/reinstall check |
+| A later schema change breaks 0.1.0 users' history | 44: V1 frozen after the tag |
+| Dev app and installed app share `%LOCALAPPDATA%\Tala` | Single-instance lock; developers use `TALA_DATA_DIR`; don't test unreleased migrations on the real data folder |
+| Installing over a running Tala hits a locked `tala-backend.exe` | Backend exits on stdin close; P4 check |
+| Non-ASCII Windows user folder breaks a native library's paths | P4 check |
+| Version mismatch between tag, frontend and backend | Workflow check (43) |
+| Release published by mistake | Draft only; the user publishes (39) |
 | Privacy and consent | Consent enforced by the API; key never logged or returned; audio never uploaded; Claude called from one route only; the user's company may need IT approval before work use |
