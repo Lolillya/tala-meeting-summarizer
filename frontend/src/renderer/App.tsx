@@ -1,37 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import {
-  createFakeApi,
-  countPeople,
-  createFakeMeetingApi,
-  createFakeMeetingsApi,
-  createFakeProcessingApi,
-  createFakeSettingsApi,
-  FIRST_RUN_SCENARIOS,
-  FIRST_RUN_STEP,
-  INITIAL_QUERY,
-  isFirstRunScenario,
-  isMeetingScenario,
-  isMeetingsScenario,
-  isProcessingScenario,
-  isSettingsScenario,
-  MEETING_SCENARIOS,
-  MEETINGS_SCENARIOS,
-  parseScenario,
-  PROCESSING_SCENARIOS,
-  SCENARIO_MEETING_ID,
-  SCENARIO_OVERLAY,
-  SCENARIO_TAB,
-  SCENARIOS,
-  SETTINGS_SCENARIOS,
-  type FakeMeetingApi,
-  type FakeMeetingsApi,
-  type FakeProcessingApi,
-  type FakeSettingsApi,
-  type FakeTalaApi,
-  type MeetingDirectory,
-  type MeetingSource,
-  type MeetingsScenario
-} from '@api'
+import type { Apis } from '@api'
+import { createHttpApis, type Connection } from '@api/http'
 import { AppShell, type View } from '@/components/app-shell'
 import { BackendScreen } from '@/components/backend-screen'
 import { DevPanel } from '@/components/dev-panel'
@@ -43,137 +12,46 @@ import type { StoppedHandler } from '@/features/record/use-recorder'
 import { RecordScreen } from '@/features/record/record-screen'
 import { SettingsScreen } from '@/features/settings/settings-screen'
 import { useBackend } from '@/lib/use-backend'
-import { isFirstRunDone, markFirstRunDone, shouldShowFirstRun } from '@/lib/first-run'
+import { isFirstRunDone, markFirstRunDone } from '@/lib/first-run'
 import { routeForRow, type Route } from '@/lib/routes'
 import { applyTheme, isThemePreference, readStoredTheme, type ThemePreference } from '@/lib/theme'
+import type { ScenarioKit } from './scenario-kit'
 
-const ALL_SCENARIOS = [...SCENARIOS, ...MEETINGS_SCENARIOS, ...PROCESSING_SCENARIOS, ...MEETING_SCENARIOS, ...SETTINGS_SCENARIOS, ...FIRST_RUN_SCENARIOS]
-
-interface Fakes {
-  record: FakeTalaApi
-  meetings: FakeMeetingsApi
-  processing: FakeProcessingApi
-  meeting: FakeMeetingApi
-  settings: FakeSettingsApi
-}
-
-const isScenarioOfOtherScreen = (scenario: string): boolean =>
-  isMeetingsScenario(scenario) || isProcessingScenario(scenario) || isMeetingScenario(scenario) || isSettingsScenario(scenario) || isFirstRunScenario(scenario)
-
-// Phase 5 swaps the fakes for the HTTP client behind the same interfaces.
-function createFakes(scenario: string): Fakes {
-  // A Meetings, Processing or Meeting scenario leaves Record on "ready", and a Record scenario leaves Meetings on the design list.
-  const record = createFakeApi(isScenarioOfOtherScreen(scenario) ? 'ready' : parseScenario(scenario))
-  const meetings = createFakeMeetingsApi(isMeetingsScenario(scenario) ? scenario : 'meetings')
-  // Processing follows the list (and Record, for a meeting that was just recorded), unless a scenario fixes its state.
-  const source: MeetingSource = {
-    async find(id) {
-      try {
-        // A Meeting scenario's meeting is known to the Meeting fake.
-        const scenarioMeeting = meeting.known(id)
-        if (scenarioMeeting) return scenarioMeeting
-        // Record first: a meeting that was just recorded is newer than any list row (the fakes' ids can collide).
-        const recorded = await record.getMeeting(id).catch(() => undefined)
-        if (!recorded) {
-          const row = (await meetings.listMeetings()).find((m) => m.id === id)
-          return row && { title: row.title, started_at: row.started_at, duration_s: row.duration_s, status: row.status }
-        }
-        return {
-          title: recorded.title,
-          started_at: recorded.started_at,
-          duration_s: Math.max(0, Math.round((Date.now() - Date.parse(recorded.started_at)) / 1000)),
-          attendees: recorded.attendees,
-          status: 'stopping'
-        }
-      } catch {
-        return undefined
-      }
-    },
-    async remove(id) {
-      meetings.remove(id)
-    }
-  }
-  const processing = createFakeProcessingApi(isProcessingScenario(scenario) ? scenario : 'auto', source)
-  // The Meeting screen shows a meeting in the status the list or Processing give it, and Generate summary reaches whoever owns that status.
-  const directory: MeetingDirectory = {
-    async find(id) {
-      const recorded = await record.getMeeting(id).catch(() => undefined)
-      // A meeting just recorded, or the one a Processing scenario opens, lives in the Processing fake.
-      if (recorded || id === SCENARIO_MEETING_ID) {
-        const p = await processing.getMeeting(id).catch(() => undefined)
-        return p && { title: p.title, started_at: p.started_at, duration_s: p.duration_s, attendees: p.attendees, attendee_count: countPeople(p.attendees), status: p.status }
-      }
-      const row = (await meetings.listMeetings()).find((m) => m.id === id)
-      return row && { title: row.title, started_at: row.started_at, duration_s: row.duration_s, attendee_count: row.attendee_count, status: row.status }
-    },
-    async requestSummary(id) {
-      const recorded = await record.getMeeting(id).catch(() => undefined)
-      if (recorded || id === SCENARIO_MEETING_ID) processing.startSummary(id)
-      else await meetings.requestSummary(id)
-    },
-    async update(id, patch) {
-      meetings.update(id, patch)
-    },
-    async remove(id) {
-      meetings.remove(id)
-    }
-  }
-  const meeting = createFakeMeetingApi(isMeetingScenario(scenario) ? scenario : 'auto', directory)
-  const settings = createFakeSettingsApi(isSettingsScenario(scenario) || isFirstRunScenario(scenario) ? scenario : 'settings')
-  return { record, meetings, processing, meeting, settings }
-}
-
-function useFakeApis(scenario: string): Fakes | null {
-  const [apis, setApis] = useState<Fakes | null>(null)
+/** The clients for one backend, or the preset fakes. Both are made in an effect and closed with it. */
+function useApis(kit: ScenarioKit | null, conn: Connection | null, preset: string): Apis | null {
+  const [apis, setApis] = useState<Apis | null>(null)
+  const baseUrl = conn?.baseUrl
+  const token = conn?.token
   useEffect(() => {
-    const next = createFakes(scenario)
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the fakes own timers, so they are created and disposed with the effect
+    const next = kit ? kit.createApis(preset) : baseUrl !== undefined && token !== undefined ? createHttpApis({ baseUrl, token }) : null
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the clients own timers and a stream, so they are created and closed with the effect
     setApis(next)
     return () => {
-      next.record.dispose()
-      next.meetings.dispose()
-      next.processing.dispose()
-      next.meeting.dispose()
-      next.settings.dispose()
+      next?.dispose()
       setApis(null)
     }
-  }, [scenario])
+  }, [kit, preset, baseUrl, token])
   return apis
 }
 
-function initialScenario(raw: string | null): string {
-  return isMeetingsScenario(raw) || isProcessingScenario(raw) || isMeetingScenario(raw) || isSettingsScenario(raw) || isFirstRunScenario(raw) ? raw : parseScenario(raw)
-}
-
-function routeFor(scenario: string): Route {
-  if (isProcessingScenario(scenario)) return { name: 'processing', id: SCENARIO_MEETING_ID, diskFull: scenario === 'processing-transcribing-disk-full' }
-  if (isMeetingScenario(scenario)) return { name: 'meeting', id: SCENARIO_MEETING_ID, tab: SCENARIO_TAB[scenario], overlay: SCENARIO_OVERLAY[scenario] }
-  if (isSettingsScenario(scenario)) return { name: 'settings' }
-  return { name: isMeetingsScenario(scenario) ? 'meetings' : 'record' }
-}
-
-export function App() {
-  const params = new URLSearchParams(window.location.search)
-  const [scenario, setScenario] = useState(() => initialScenario(params.get('scenario')))
-  const [route, setRoute] = useState<Route>(() => routeFor(scenario))
-  const [theme, setTheme] = useState<ThemePreference>(() => {
-    const fromUrl = params.get('theme')
-    return isThemePreference(fromUrl) ? fromUrl : readStoredTheme()
-  })
+/** The app once the backend answers (`conn`), or on the placeholder fakes (`kit`, only in a build with VITE_TALA_SCENARIOS=1). */
+function Workspace({ kit, conn, theme, setTheme }: { kit: ScenarioKit | null; conn: Connection | null; theme: ThemePreference; setTheme: (theme: ThemePreference) => void }) {
+  const fromUrl = kit?.fromUrl() ?? null
+  const [preset, setPreset] = useState(() => (kit ? kit.initial(fromUrl) : ''))
+  const [route, setRoute] = useState<Route>(() => (kit ? kit.routeFor(preset) : { name: 'record' }))
   // First run replaces the app on a first launch, and never shows again once it is finished.
-  const [firstRun, setFirstRun] = useState(() => shouldShowFirstRun(params.get('scenario'), isFirstRunDone()))
-  const apis = useFakeApis(scenario)
-  const backend = useBackend()
+  const [firstRun, setFirstRun] = useState(() => (kit ? kit.showFirstRun(fromUrl, isFirstRunDone()) : !isFirstRunDone()))
+  const apis = useApis(kit, conn, preset)
 
-  useEffect(() => applyTheme(theme), [theme])
   useEffect(() => {
-    if (scenario === 'recording-960x600' || scenario === 'meetings-960x600' || scenario === 'meeting-summary-960x600') void window.tala?.devResize(960, 600)
-  }, [scenario])
+    if (kit?.isSmallWindow(preset)) void window.tala?.devResize(960, 600)
+  }, [kit, preset])
 
-  const changeScenario = (next: string): void => {
-    setScenario(next)
-    setRoute(routeFor(next))
-    setFirstRun(isFirstRunScenario(next))
+  const changePreset = (next: string): void => {
+    if (!kit) return
+    setPreset(next)
+    setRoute(kit.routeFor(next))
+    setFirstRun(kit.showFirstRun(next, false))
   }
 
   const toMeetings = useCallback(() => setRoute({ name: 'meetings' }), [])
@@ -196,16 +74,12 @@ export function App() {
   }, [])
 
   const shellView: View = route.name === 'record' ? 'record' : route.name === 'settings' ? 'settings' : 'meetings'
-  const devPanel = import.meta.env.DEV ? <DevPanel scenario={scenario} scenarios={ALL_SCENARIOS} theme={theme} onScenario={changeScenario} onTheme={setTheme} /> : null
-
-  // The window shows at once. The real screens wait for the backend (Phase 5 swaps the fakes for its HTTP client).
-  if (backend.state === 'starting') return <BackendScreen />
-  if (backend.state === 'failed') return <BackendScreen failure={backend.message} />
+  const devPanel = import.meta.env.DEV && kit ? <DevPanel scenario={preset} scenarios={kit.scenarios} theme={theme} onScenario={changePreset} onTheme={setTheme} /> : null
 
   if (firstRun) {
     return (
       <>
-        {apis ? <FirstRun key={scenario} api={apis.settings} initialStep={isFirstRunScenario(scenario) ? FIRST_RUN_STEP[scenario] : 'welcome'} onFinish={finishFirstRun} /> : null}
+        {apis ? <FirstRun key={preset} api={apis.settings} initialStep={kit?.firstRunStep(preset) ?? 'welcome'} onFinish={finishFirstRun} /> : null}
         {devPanel}
       </>
     )
@@ -217,18 +91,18 @@ export function App() {
         <>
           {/* Record stays mounted, hidden, so a running recording keeps its state while another screen is open. */}
           <div className="h-full" hidden={route.name !== 'record'}>
-            <RecordScreen key={scenario} api={apis.record} active={route.name === 'record'} onOpenSettings={toSettings} onStopped={openProcessing} />
+            <RecordScreen key={preset} api={apis.record} active={route.name === 'record'} onOpenSettings={toSettings} onStopped={openProcessing} />
           </div>
           {route.name === 'meetings' ? (
             <MeetingsScreen
-              key={scenario}
+              key={preset}
               api={apis.meetings}
               onNewRecording={toRecord}
               onOpenMeeting={(item) => {
                 const next = routeForRow(item, diskFullIds.current)
                 if (next) setRoute(next)
               }}
-              initialQuery={isMeetingsScenario(scenario) ? INITIAL_QUERY[scenario as MeetingsScenario] : undefined}
+              initialQuery={kit?.initialQuery(preset)}
             />
           ) : null}
           {route.name === 'processing' ? (
@@ -257,10 +131,40 @@ export function App() {
               onOpenSettings={toSettings}
             />
           ) : null}
-          {route.name === 'settings' ? <SettingsScreen key={scenario} api={apis.settings} theme={theme} onThemeChange={setTheme} /> : null}
+          {route.name === 'settings' ? <SettingsScreen key={preset} api={apis.settings} theme={theme} onThemeChange={setTheme} /> : null}
         </>
       ) : null}
       {devPanel}
     </AppShell>
   )
+}
+
+/** Set at build time. A normal build has no fakes and no `?scenario=`, and the packaged app ignores both. */
+const FAKES_ON = import.meta.env.VITE_TALA_SCENARIOS === '1'
+
+/** `off` (TALA_NO_BACKEND, or a plain browser) runs on the scenario fakes, but only in the e2e build. */
+function useKit(wanted: boolean): ScenarioKit | null {
+  const [kit, setKit] = useState<ScenarioKit | null>(null)
+  useEffect(() => {
+    if (!wanted) return
+    if (import.meta.env.VITE_TALA_SCENARIOS === '1') void import('./scenario-kit').then((m) => setKit(m.kit))
+  }, [wanted])
+  return kit
+}
+
+export function App() {
+  const params = new URLSearchParams(window.location.search)
+  const [theme, setTheme] = useState<ThemePreference>(() => {
+    const fromUrl = params.get('theme')
+    return isThemePreference(fromUrl) ? fromUrl : readStoredTheme()
+  })
+  const backend = useBackend()
+  const kit = useKit(FAKES_ON && backend.state === 'off')
+  useEffect(() => applyTheme(theme), [theme])
+
+  // The window shows at once. The real screens wait for the backend.
+  if (backend.state === 'starting') return <BackendScreen />
+  if (backend.state === 'failed') return <BackendScreen failure={backend.message} />
+  if (backend.state === 'off') return kit ? <Workspace kit={kit} conn={null} theme={theme} setTheme={setTheme} /> : FAKES_ON ? null : <BackendScreen failure="Tala's backend is switched off in this run." />
+  return <Workspace kit={null} conn={{ baseUrl: backend.baseUrl, token: backend.token }} theme={theme} setTheme={setTheme} />
 }
