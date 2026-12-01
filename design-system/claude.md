@@ -133,7 +133,7 @@ The dark theme uses `[data-theme="dark"]`. Tailwind v4 needs `@custom-variant da
   - **Tab** and **Nav item:** default, hover, active, focus.
   - **Meeting row:** default, hover, selected.
   - **Transcript line** (me, others) and **Minutes section**.
-  - **Empty state**, **Card**, **Divider**, **Wordmark** (3 sizes) and **App icon** (16, 32, 256).
+  - **Empty state**, **Card**, **Divider**, **Wordmark** (3 sizes) and **App icon** (16, 24, 32, 48, 256). Each size is drawn by hand on whole pixels, not scaled. Phase 6 exports them at 1x to `frontend/resources/` (`icon.png` is the 256 px one; electron-builder makes the `.ico` from it).
 - `Shell components`: Title bar, Sidebar, Badge.
 - `Components`: every component and state as instances, with Light and Dark panels side by side.
 - `Guidelines`: accent vs record red, one primary per view, status = colour + icon + words, speaker colours. Each rule has a Do and Don't example.
