@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createFileHandlers, type FilesDeps } from './files'
+import { createFileHandlers, guard, type FilesDeps } from './files'
 
 const ID = 'mtg_4f1c2a9b0d3e4c7f8a1b2c3d4e5f6a7b'
 const conn = { baseUrl: 'http://127.0.0.1:5000', token: 'secret-token' }
@@ -150,5 +150,14 @@ describe('notify', () => {
     const { h, deps } = setup()
     expect((await h.notify({ kind: 'model_download', meetingId: ID })).ok).toBe(false)
     expect(deps.showNotification).not.toHaveBeenCalled()
+  })
+})
+
+describe('guard', () => {
+  it('gives a non-app sender the generic message and never runs the handler', async () => {
+    const handler = vi.fn(async () => ({ ok: true as const, value: 1 }))
+    expect(await guard(false, handler, {})).toEqual({ ok: false, message: "Tala couldn't do that. Try again." })
+    expect(handler).not.toHaveBeenCalled()
+    expect(await guard(true, handler, {})).toEqual({ ok: true, value: 1 })
   })
 })

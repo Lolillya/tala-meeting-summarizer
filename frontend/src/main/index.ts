@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, Notification, protocol, session, shell } from 'electron'
 import type { BackendState } from '../shared/backend-state'
 import { createBackend } from './backend'
-import { createFileHandlers } from './files'
+import { createFileHandlers, guard, type Result } from './files'
 import { renderSummaryPdf } from './print'
 import { APP_ORIGIN, backendDisabled, isAppUrl as isAppUrlIn, resolveAppFile, spawnPlan } from './backend-logic'
 
@@ -80,7 +80,7 @@ function createWindow(): BrowserWindow {
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) app.quit()
 app.on('second-instance', () => {
-  const win = BrowserWindow.getAllWindows()[0] ?? (app.isReady() && quitStage === 'idle' ? createWindow() : undefined)
+  const win = mainWindow ?? (app.isReady() && quitStage === 'idle' ? createWindow() : undefined)
   if (!win) return
   if (win.isMinimized()) win.restore()
   win.focus()
@@ -140,7 +140,7 @@ app.whenReady().then(() => {
       mainWindow.webContents.send('tala:open-meeting', id)
     }
   })
-  const fileChannels = {
+  const fileChannels: Record<string, (arg: unknown) => Promise<Result<unknown>>> = {
     'tala:export': files.exportMeeting,
     'tala:export-pdf': files.exportPdf,
     'tala:open-folder': files.openFolder,
@@ -148,7 +148,7 @@ app.whenReady().then(() => {
     'tala:notify': files.notify
   }
   for (const [channel, handler] of Object.entries(fileChannels)) {
-    ipcMain.handle(channel, (e, arg: unknown) => (fromApp(e.senderFrame?.url) ? handler(arg) : undefined))
+    ipcMain.handle(channel, (e, arg: unknown) => guard(fromApp(e.senderFrame?.url), handler, arg))
   }
 
   ipcMain.handle('tala:open-settings-page', (e, page: unknown) => {
@@ -191,7 +191,7 @@ app.on('before-quit', (e) => {
   quitStage = 'stopping'
   void (async () => {
     if (await backend.recording()) {
-      const win = BrowserWindow.getAllWindows()[0]
+      const win = mainWindow
       const options = {
         type: 'question' as const,
         title: 'Tala',

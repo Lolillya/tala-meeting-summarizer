@@ -46,6 +46,11 @@ async function run<T>(work: () => Promise<T>): Promise<Result<T>> {
   }
 }
 
+/** Wraps an IPC handler: a sender that isn't the app's own page gets the generic message and the handler never runs. */
+export function guard<A, T>(fromApp: boolean, handler: (arg: A) => Promise<Result<T>>, arg: A): Promise<Result<T>> {
+  return fromApp ? handler(arg) : Promise.resolve({ ok: false, message: GENERIC })
+}
+
 export function createFileHandlers(deps: FilesDeps) {
   async function get(path: string): Promise<Response> {
     const conn = deps.connection()
