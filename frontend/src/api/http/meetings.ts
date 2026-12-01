@@ -17,9 +17,16 @@ export function createMeetingsApi(http: Http, stream: EventStream): MeetingsApi 
     listMeetings: async (query) => (await http.json<{ items: MeetingListItem[] }>('GET', listPath(query))).items,
     // Only a press on Write summary or Retry gets here (the screen's own guard); nothing else calls it.
     requestSummary: (id) => http.json<SummaryJob>('POST', `/meetings/${seg(id)}/summary`, {}),
-    subscribeMeetings: (listener) =>
-      stream.subscribe((event) => {
+    subscribeMeetings: (listener) => {
+      const off = stream.subscribe((event) => {
         if (event.type === 'meeting.updated') listener(event)
       })
+      // After a reconnect the list may be stale. The screen refetches on any event and matches rows by id, so an empty id changes no row.
+      const offReconnect = stream.onReconnect(() => listener({ type: 'meeting.updated', data: { meeting_id: '', status: 'done' } }))
+      return () => {
+        off()
+        offReconnect()
+      }
+    }
   }
 }

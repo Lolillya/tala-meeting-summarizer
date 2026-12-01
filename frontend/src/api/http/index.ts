@@ -14,12 +14,13 @@ export type { Connection } from './client'
 export function createHttpApis(conn: Connection, fetchFn?: FetchFn): Apis & { dispose: () => void } {
   const http = createHttp(conn, fetchFn)
   const stream = createEventStream(http)
-  const stopResync = watchForResync(http, stream)
+  let shown: string | null = null
+  const stopResync = watchForResync(http, stream, () => shown)
   return {
     record: createRecordApi(http, stream),
     meetings: createMeetingsApi(http, stream),
     processing: createProcessingApi(http, stream),
-    meeting: createMeetingApi(http, stream),
+    meeting: createMeetingApi(http, stream, (id) => (shown = id)),
     settings: createSettingsApi(http, stream),
     dispose() {
       stopResync()

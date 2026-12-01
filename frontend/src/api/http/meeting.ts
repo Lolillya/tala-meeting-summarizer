@@ -11,9 +11,12 @@ import { pick } from './record'
 /** The name Generate summary will show: the options entry whose id is the chosen model. The raw id is never shown. */
 export const modelLabel = (options: SettingsOptions, id: string): string => options.claude_models.find((m) => m.id === id)?.label ?? 'Claude'
 
-export function createMeetingApi(http: Http, stream: EventStream): MeetingApi {
+export function createMeetingApi(http: Http, stream: EventStream, onShown: (id: string) => void = () => undefined): MeetingApi {
   return {
-    getMeeting: (id) => http.json<MeetingDetail>('GET', `/meetings/${seg(id)}`),
+    getMeeting: (id) => {
+      onShown(id) // The meeting on screen: a reconnect re-reads it (contract §5).
+      return http.json<MeetingDetail>('GET', `/meetings/${seg(id)}`)
+    },
     getTranscript: (id) => http.json<Transcript>('GET', `/meetings/${seg(id)}/transcript`),
     patchMeeting: (id, patch) => http.json<MeetingDetail>('PATCH', `/meetings/${seg(id)}`, pick(patch, ['title', 'attendees', 'notes'])),
     deleteMeeting: (id) => http.json<void>('DELETE', `/meetings/${seg(id)}`),
