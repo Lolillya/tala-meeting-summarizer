@@ -77,7 +77,12 @@
 
 1. **User's Phase 5 manual checks** in `docs/testing.md`, with one real Claude call. Includes **retrying "Test meeting 2"** (it failed at 0% with the PyAV 19 `metadata_errors` error) after the `av>=18,<19` pin: Try again on that meeting should now reach Transcript ready.
 2. **Optional dev-only bug:** `mic_blocked_by_windows()` reads only the global and `NonPackaged` ConsentStore keys. It misses Store Python's per-package `Deny`, so a dev venv on Store Python shows "can't find a microphone" instead of the blocked screen. The installed PyInstaller exe isn't a packaged app, so users never see this. Fix only if cheap (read the matching package subkey). Otherwise, the dev-setup warning in P5 covers it.
-3. **Mapped-drive output folder:** decision still open. A mapped drive (`Z:\`) passes the drive-letter check but may point at a network share. Choose: accept it as is (the user mapped it on purpose), or refuse remote drives with `GetDriveTypeW`.
+3. **Mapped-drive output folder:** decided 2026-12-01: **allow it** (no code change). The user guide (P5) notes that a recording saved to a network drive can fail if the connection drops.
+
+**User answers to the plan's questions (2026-12-01):**
+- **Python:** the user installs python.org Python 3.13 themselves. Then the lead rebuilds `backend\.venv` on it.
+- **Repo:** stays private while building. It goes **public before the v0.1.0 release is published**, after checking the commit email and history. The README install steps assume a public repo.
+- **Defender false positive:** only if it actually happens, ask the user at that time. The user submits the file to Microsoft's form themselves.
 4. **Five Atlassian connector design questions:** post-MVP, don't build before Phase 6 is done (CLAUDE.md "After the MVP").
 
 ---
