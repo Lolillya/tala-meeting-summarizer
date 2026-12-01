@@ -59,7 +59,7 @@ A headset works best. With laptop speakers, your colleagues' voices can reach yo
 The first time you open Tala, it takes you through three steps.
 
 1. **Welcome to Tala.** Press **Get started**.
-2. **About you.** Type your name in **Your name**. Your mic is labelled **Me** in transcripts, and summaries use this name for your action items. Check **Save meetings to**. To pick another folder, press **Change**. Press **Continue**. Press **Back** to go back a step.
+2. **About you.** Type your name in **Your name**. Your mic is labelled **Me** in transcripts, and summaries use this name for your action items. Check **Save meetings to**. To use another folder, type its full path there, such as `C:\Users\you\Documents\Meeting Notes`. Press **Change** to move the cursor into that box. Press **Continue**. Press **Back** to go back a step.
 3. **Check setup.** Tala checks four things: **Transcription**, **Microphone**, **Computer audio** and **Summary**. A problem here is a warning. It doesn't stop you. Press **Finish setup** when you're done.
 
 The **Transcription** check downloads the Whisper model the first time. Tala says **Downloading Whisper** with a percentage. You can press **Finish setup** while it downloads. Tala transcribes after the download finishes.
@@ -124,10 +124,50 @@ The summary shows **Claude Sonnet 5.5** as the model that wrote it.
 On a meeting, you can:
 
 - Press **Copy summary** or **Copy transcript** to copy the text.
-- Press **Export**, then choose **Markdown (.md)** (for Notion or Obsidian), **Word document (.docx)**, **PDF** (to share as it is), or **Plain text (.txt)**. Choose **Save to the meeting folder** to keep a copy with the meeting.
-- Press **Open folder** in the **Files** section of the side panel, or press the **More actions** button and choose **Open folder**. Tala opens the folder where the meeting's files are saved.
+- Press **Export** to save a file somewhere else on your PC (see below).
+- Press **Save to the meeting folder** in the **Export** menu to keep a Word and a text copy of the summary with the meeting.
+- Press **Open folder** to open the meeting's folder (see below).
 
-Each meeting's files are in a folder named with its date, time and title, under your **Save meetings to** folder. The folder holds `mic.wav`, `computer.wav`, `transcript.txt` and `summary.md`.
+### Export a file
+
+1. Open the meeting and press **Export**.
+2. Choose one format:
+   - **Markdown (.md)**, for Notion, Obsidian or GitHub.
+   - **Word document (.docx)**, which opens in Word or Google Docs.
+   - **PDF**, to share as it is.
+   - **Plain text (.txt)**, with no formatting.
+3. In the Windows window that opens, choose where to save the file, then save it. Press **Cancel** in that window to save nothing.
+
+Markdown, Word, PDF and **Save to the meeting folder** need a summary. Plain text needs a transcript. An item that isn't ready is greyed out and says **Needs a summary**.
+
+The PDF shows the summary as it looks on screen. It always uses light colours. It has no sidebar, tabs or buttons. Its file name starts with the meeting's date and time, like the other exports.
+
+### Open the meeting folder
+
+1. Press **Open folder** in the **Files** section of the side panel, or press the **More actions** button and choose **Open folder**.
+2. Tala opens the folder in File Explorer. Tala finds the folder itself, so you don't need to look for it.
+
+The **Files** section appears once a meeting has a summary, or its summary has failed.
+
+If the folder was moved or deleted, Tala says **Tala can't find this meeting's folder. It may have been moved or deleted.** If Windows can't open it, Tala says **Tala couldn't open the folder. Open it from File Explorer instead.**
+
+Each meeting's files are in a folder named with its date, time and title, under your **Save meetings to** folder. The folder holds `mic.wav`, `computer.wav`, `transcript.txt` and `summary.md`. After **Save to the meeting folder**, it also holds `summary.docx` and `summary.txt`.
+
+## Notifications
+
+When a transcript or summary is ready and Tala is in the background, Windows shows a notification:
+
+| Notification | Text |
+|---|---|
+| **Transcript ready** | Tala finished the transcript for "Weekly product sync". Generate the summary when you want it. |
+| **Summary ready** | Tala finished the summary for "Weekly product sync". |
+
+- The notification shows the meeting title only. It never shows transcript text.
+- Click the notification to open that meeting.
+- Tala shows no notification while its window is in front.
+- A notification never writes a summary. Press **Generate summary** for that.
+- If you don't see notifications, check that Windows allows them for Tala: **Settings**, then **System**, then **Notifications**.
+- Until the Tala installer is ready, Windows may not show these notifications, or may show them under another name.
 
 ## Meetings
 
@@ -160,7 +200,7 @@ Press **Settings** at the bottom of the sidebar. Tala saves each change as soon 
 
 ### Choose the folder for meetings
 
-Tala needs a full folder path on a drive, such as `C:\Users\you\Documents`. Press **Change** to pick one, or type the path.
+Tala needs a full folder path on a drive, such as `C:\Users\you\Documents`. Press **Change** to open the Windows folder picker and choose one, or type the path in the box.
 
 | Works | Not allowed |
 |---|---|
@@ -170,7 +210,8 @@ Tala needs a full folder path on a drive, such as `C:\Users\you\Documents`. Pres
 
 If you type a folder that isn't allowed, Tala says **Tala needs a full folder path, like C:\Users\you\Documents.** and keeps the old folder.
 
-- Tala creates the default folder for you. Any other folder you choose must already exist.
+- Tala creates the default folder for you. Any other folder you choose must already exist. In the folder picker, you can make a new folder.
+- A folder you pick is saved like a typed one, and Tala checks it the same way.
 - A new folder applies to new meetings only. Older meetings stay in their own folders.
 - If an older network folder is saved, Tala uses the default folder instead.
 
