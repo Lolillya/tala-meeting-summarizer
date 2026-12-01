@@ -102,7 +102,10 @@ def test_patch_name_boundaries(client: TestClient) -> None:
     assert client.patch("/api/v1/settings", json={"your_name": " a "}).json()["your_name"] == "a"
 
 
-@pytest.mark.parametrize("folder", ["relative", "", "Z:/nope/missing"])
+@pytest.mark.parametrize(
+    "folder",
+    ["relative", "", "Z:/nope/missing", r"\\host\share\x", "//host/share/x", r"\\?\C:\x", "C:foo"],
+)
 def test_patch_bad_folder(client: TestClient, folder: str) -> None:
     assert "output_folder" in fields(
         client.patch("/api/v1/settings", json={"output_folder": folder})

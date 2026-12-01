@@ -25,6 +25,11 @@ MIN_TOKEN_LENGTH = 32  # contract: 32 random bytes
 # One lock for read-modify-write, so two PATCHes can't lose each other's changes.
 _lock = threading.RLock()
 _ORIGIN = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s/,?#@*]+")
+_DRIVE_PATH = re.compile(r"[A-Za-z]:[\\/]")
+
+
+def _is_drive_path(value: str) -> bool:
+    return _DRIVE_PATH.match(value) is not None
 
 
 class ConfigError(RuntimeError):
@@ -126,7 +131,9 @@ def _load(strict: bool) -> Settings:
         if f.name == "past_output_folders":
             past = raw.get(f.name)
             values[f.name] = (
-                tuple(p for p in past if isinstance(p, str) and p.strip() and chr(0) not in p)
+                tuple(
+                    p for p in past if isinstance(p, str) and _is_drive_path(p) and chr(0) not in p
+                )
                 if isinstance(past, list)
                 else ()
             )
@@ -135,6 +142,9 @@ def _load(strict: bool) -> Settings:
             values[f.name] = options.check(f.name, raw.get(f.name, getattr(defaults, f.name)))
         except ValueError:
             values[f.name] = getattr(defaults, f.name)
+        # An old UNC value falls back to the default folder.
+        if f.name == "output_folder" and not _is_drive_path(values[f.name]):
+            values[f.name] = defaults.output_folder
     return Settings(**values)
 
 
@@ -188,8 +198,10 @@ def allowed_roots(settings: Settings) -> list[Path]:
 
 
 def validate_output_folder(path: Path) -> None:
-    """Raise OutputFolderError unless `path` is an absolute, existing, writable folder."""
-    if not path.is_absolute():
+    """Raise OutputFolderError unless `path` is a drive-letter, existing, writable folder."""
+    # Before any filesystem call: is_dir() on \\host\share makes Windows sign in to that host
+    # (NTLM leak). UNC, \\?\ and \\.\ paths and "C:foo" never match.
+    if not _is_drive_path(str(path)):
         raise OutputFolderError(
             path, "Tala needs a full folder path, like C:\\Users\\you\\Documents."
         )

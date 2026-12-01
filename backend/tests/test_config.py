@@ -84,6 +84,47 @@ def test_output_folder_relative_is_rejected() -> None:
         config.validate_output_folder(Path("relative"))
 
 
+NOT_DRIVE_PATHS = [
+    r"\\host\share\x",
+    "//host/share/x",
+    r"\\?\C:\x",
+    r"\\.\C:\x",
+    r"\\.\pipe\x",
+    "relative",
+    "C:foo",
+    "C:relative",
+]
+
+
+@pytest.mark.parametrize("bad", NOT_DRIVE_PATHS)
+def test_output_folder_not_drive_path_never_touches_filesystem(
+    bad: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def touched(*_a: object, **_kw: object) -> None:
+        raise AssertionError("filesystem call before the drive-letter check")
+
+    for name in ("is_dir", "stat", "exists"):
+        monkeypatch.setattr(Path, name, touched)
+    monkeypatch.setattr(os, "stat", touched)
+    with pytest.raises(OutputFolderError) as e:
+        config.validate_output_folder(Path(bad))
+    assert e.value.message == "Tala needs a full folder path, like C:\\Users\\you\\Documents."
+
+
+def test_output_folder_drive_paths_pass_the_shape_check() -> None:
+    assert config._is_drive_path("C:\\")
+    assert config._is_drive_path("D:/x")
+
+
+def test_stored_unc_output_folder_falls_back_to_default() -> None:
+    config.save_settings(
+        Settings(output_folder=r"\\host\share\x", past_output_folders=(r"\\h\s", "D:\\old"))
+    )
+    s = config.load_settings()
+    assert s.output_folder == ""
+    assert s.past_output_folders == ("D:\\old",)
+
+
 def test_output_folder_is_a_file_is_rejected(tmp_path: Path) -> None:
     f = tmp_path / "file.txt"
     f.write_text("x")
