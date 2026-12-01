@@ -141,6 +141,18 @@ function AboutYou({ api, onBack, onNext }: { api: SettingsApi; onBack: () => voi
     }
   }
 
+  // Same as Settings: Windows' folder picker in Tala; outside Electron, put the cursor in the path.
+  const changeFolder = async (): Promise<void> => {
+    const picked = await window.tala?.pickFolder().catch(() => null)
+    if (picked) {
+      setFolder(picked)
+      setErrors((e) => ({ ...e, output_folder: undefined }))
+    } else if (!window.tala) {
+      folderInput.current?.focus()
+      folderInput.current?.select()
+    }
+  }
+
   return (
     <>
       <h1 tabIndex={-1} className="mt-8 text-h2 outline-none">About you</h1>
@@ -200,11 +212,7 @@ function AboutYou({ api, onBack, onNext }: { api: SettingsApi; onBack: () => voi
               aria-describedby={ids.folderError}
               onChange={(e) => setFolder(e.target.value)}
             />
-            {/* Until Tala can open Windows' folder picker, Change puts the cursor in the path. */}
-            <Button variant="outline" size="lg" onClick={() => {
-                folderInput.current?.focus()
-                folderInput.current?.select()
-              }}>
+            <Button variant="outline" size="lg" onClick={() => void changeFolder()}>
               <FolderOpen aria-hidden="true" />
               Change
             </Button>

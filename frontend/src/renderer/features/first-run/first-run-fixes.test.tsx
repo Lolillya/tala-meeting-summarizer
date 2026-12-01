@@ -115,6 +115,42 @@ describe('First run: About you saving', () => {
     expect(alert.compareDocumentPosition(screen.getByRole('button', { name: 'Continue' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
+  describe('Change', () => {
+    afterEach(() => {
+      delete (window as { tala?: unknown }).tala
+    })
+    const withPicker = (pickFolder: () => Promise<string | null>) => {
+      ;(window as { tala?: unknown }).tala = { pickFolder }
+    }
+
+    it('opens the folder picker and puts the chosen folder in the field', async () => {
+      const pick = vi.fn().mockResolvedValue('D:\\Meetings')
+      withPicker(pick)
+      const user = setup('first-run-about-you', 'about')
+      const folder = await screen.findByLabelText('Save meetings to')
+      await user.click(screen.getByRole('button', { name: 'Change' }))
+      await waitFor(() => expect(folder).toHaveValue('D:\\Meetings'))
+      expect(pick).toHaveBeenCalledTimes(1)
+    })
+
+    it('leaves the field as it is when the picker is cancelled or fails', async () => {
+      withPicker(() => Promise.resolve(null))
+      const user = setup('first-run-about-you', 'about')
+      const folder = await screen.findByLabelText('Save meetings to')
+      const before = (folder as HTMLInputElement).value
+      await user.click(screen.getByRole('button', { name: 'Change' }))
+      withPicker(() => Promise.reject(new Error('boom')))
+      await user.click(screen.getByRole('button', { name: 'Change' }))
+      expect(folder).toHaveValue(before)
+    })
+
+    it('outside Electron puts the cursor in the path', async () => {
+      const user = setup('first-run-about-you', 'about')
+      await user.click(await screen.findByRole('button', { name: 'Change' }))
+      expect(screen.getByLabelText('Save meetings to')).toHaveFocus()
+    })
+  })
+
   it('a failed Continue puts the cursor on the first field with a problem', async () => {
     const user = setup('first-run-about-you', 'about')
     const name = await screen.findByLabelText('Your name')
