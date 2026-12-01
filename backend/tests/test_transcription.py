@@ -206,3 +206,11 @@ def test_cpu_failure_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(t, "_cuda_available", lambda: False)
     with pytest.raises(OSError):
         t.load_whisper("small", local_files_only=True)
+
+
+def test_installed_pyav_can_decode_a_wav_for_faster_whisper(tmp_path: Path) -> None:
+    """The fakes skip real decoding, so check the real PyAV + faster-whisper pair (no model)."""
+    from faster_whisper.audio import decode_audio
+
+    p = _wav(tmp_path / "a.wav", 0)
+    assert len(decode_audio(str(p))) == 16000

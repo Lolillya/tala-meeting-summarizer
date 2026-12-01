@@ -12,7 +12,7 @@ dependencies = [
     "uvicorn>=0.54,<1",
     "pydantic>=2.14,<3",
     "faster-whisper>=1.2.1,<2",
-    "av>=19,<20",
+    "av>=18,<19",  # PyAV 19 dropped av.open(metadata_errors=...), which faster-whisper 1.2 passes
     "anthropic>=2.14,<3",
     "httpx2>=2.16.2,<3",
     "numpy>=2.5,<3",
