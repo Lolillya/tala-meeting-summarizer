@@ -72,7 +72,7 @@ Tala is one Windows desktop app for one person on one PC. There are no servers, 
 |---|---|---|
 | `tala:backend`, `tala:backend-retry`, `tala:backend-state` | none | Backend URL, token and state; restart on Retry |
 | `tala:export` | `{meetingId, format}` (`md`, `docx`, `txt`) | Fetches `GET /meetings/{id}/export`, keeps only the basename of the `Content-Disposition` name, shows the Save dialog, writes the bytes. Returns the file name or `null`. |
-| `tala:export-pdf` | `{meetingId}` | `printToPDF` of the window with a `@media print` sheet: the summary as on screen, light theme, no sidebar, tabs or buttons. Same Save dialog. Nothing goes to the backend. |
+| `tala:export-pdf` | `{meetingId}` | A hidden window loads `app://tala/index.html?print=<id>` (the summary as on screen, forced light theme, no sidebar, tabs or buttons), then `printToPDF` (A4). The user's window and saved theme are untouched. Same Save dialog. |
 | `tala:open-folder` | `{meetingId}` | Reads `folder_path` from `GET /meetings/{id}`. Opens it with `shell.openPath` only if it matches `^[A-Za-z]:[\\/]` and `fs.stat` says it's a directory. |
 | `tala:pick-folder` | none | `showOpenDialog` (open or create a directory). Returns the path or `null`; the renderer sends it to `PATCH /settings`, and the backend validates it. |
 | `tala:notify` | `{kind: 'transcript' \| 'summary', meetingId}` | Only when the window isn't focused. Main writes the text and reads the title from the backend. A click focuses the window. |

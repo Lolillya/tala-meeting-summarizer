@@ -28,6 +28,10 @@ Order inside the backend: stop the sound check, stop the recording (files closed
 
 **Logs:** `%LOCALAPPDATA%\Tala\logs\tala.log` (rotating, 1 MB x 4, UTF-8), and stderr. No tokens, query strings, transcript text or tracebacks. Electron may capture stderr for its own log.
 
+## Phase 6: Windows notifications
+
+- Call `app.setAppUserModelId(<electron-builder appId>)` early in startup, matching the Start-menu shortcut. Without it, toasts show as "electron.app.Electron" and clicking one may not open Tala. Check by hand after installing: a summary finishing while Tala is in the background shows a Tala toast, and clicking it opens that meeting.
+
 ## Phase 6: PyInstaller (not built yet)
 
 Hidden data and binaries the bundle must include, or transcription fails at run time:

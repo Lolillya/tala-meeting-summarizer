@@ -122,7 +122,7 @@
     - It takes **only the basename** of the `Content-Disposition` file name (RFC 5987 `filename*` first) and strips anything Windows refuses.
     - It opens `dialog.showSaveDialog` with that as `defaultPath` in Documents, and writes the bytes where the user picks.
     - It returns the saved file name, or `null` if the user cancels.
-  - **Export PDF** (`tala:export-pdf`, input `{meetingId}`): runs `webContents.printToPDF` on the app window. A `@media print` stylesheet shows only the summary article, as on screen, **always in the light theme** (also when the app runs dark), with no app chrome: no sidebar, tabs or buttons (user decision 1). The save dialog and the file name work as for the other formats (title from `GET /meetings/{id}`). Nothing is sent to the backend.
+  - **Export PDF** (`tala:export-pdf`, input `{meetingId}`): (as built) loads `?print=<id>` in a hidden window and runs `printToPDF` there. That page shows only the summary article, as on screen, **always in the light theme** (also when the app runs dark), with no app chrome: no sidebar, tabs or buttons (user decision 1). The save dialog and the file name work as for the other formats (title from `GET /meetings/{id}`). Nothing is sent to the backend.
   - **Open folder by meeting id** (`tala:open-folder`, input `{meetingId}`):
     - Main reads `folder_path` itself from `GET /meetings/{id}`.
     - It checks that the path is a drive-letter path (`^[A-Za-z]:[\\/]`, which rules out UNC and device paths) and an existing **directory** (`fs.stat`).
