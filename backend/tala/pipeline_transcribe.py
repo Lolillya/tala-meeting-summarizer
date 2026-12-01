@@ -155,6 +155,7 @@ def _run(  # noqa: C901, PLR0912, PLR0915 - one linear pipeline; splitting it hi
     rows = {r.track: r for r in storage.get_tracks(meeting_id)}
     order: list[transcription.Track] = [t for t in ("me", "others") if t in rows]
     if not order:
+        log.error("the meeting has no tracks to transcribe")
         msg = _FAILED_MESSAGE.format(name="this recording")
         raise _error("TRANSCRIPTION_ERROR", msg, "me", 0)
     progress: dict[transcription.Track, TrackProgress] = {}
