@@ -1,29 +1,34 @@
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, ipcMain, nativeTheme, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, protocol, session, shell } from 'electron'
+import type { BackendState } from '../shared/backend-state'
+import { createBackend } from './backend'
+import { APP_ORIGIN, backendDisabled, isAppUrl as isAppUrlIn, resolveAppFile, spawnPlan } from './backend-logic'
 
-// Phase 5 starts the Python backend here. Phase 4 runs on the in-memory fake API only.
+// The page loads from app://tala, not file://: a file page sends "Origin: null", which the backend refuses on purpose.
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
 
 // Only these Windows settings pages may be opened from the UI.
 const SETTINGS_PAGES = new Set(['ms-settings:privacy-microphone', 'ms-settings:sound'])
 const THEMES = new Set(['light', 'dark', 'system'])
 
-const devUrl = process.env['ELECTRON_RENDERER_URL']
-// Windows paths ignore case, and a shell can start Electron from "c:\..." while Chromium reports "C:/...",
-// so paths are compared decoded and lower-cased.
-const samePath = (a: string, b: string): boolean => decodeURIComponent(a).toLowerCase() === decodeURIComponent(b).toLowerCase()
-const indexPath = pathToFileURL(join(__dirname, '../renderer/index.html')).pathname
+const devUrl = !app.isPackaged ? process.env['ELECTRON_RENDERER_URL'] : undefined
+const devOrigin = devUrl ? new URL(devUrl).origin : undefined
+const rendererRoot = join(__dirname, '../renderer')
+// Dev and test switch. It does nothing in an installed Tala.
+const noBackend = backendDisabled({ isPackaged: app.isPackaged, env: process.env })
+// Quit goes through before-quit: ask first if a recording runs, then stop the backend. 'done' lets the windows close.
+let quitStage: 'idle' | 'stopping' | 'done' = 'idle'
 
-/** The app's own page (its index file, with any query) or the dev server. Nothing else may load in the window. */
-function isAppUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url)
-    if (!app.isPackaged && devUrl && parsed.origin === new URL(devUrl).origin) return true
-    return parsed.protocol === 'file:' && parsed.host === '' && samePath(parsed.pathname, indexPath)
-  } catch {
-    return false
+/** The app's own page or the dev server. Nothing else may load in the window. */
+const isAppUrl = (url: string): boolean => isAppUrlIn(url, devOrigin)
+
+const backend = createBackend(
+  () => spawnPlan({ isPackaged: app.isPackaged, env: process.env, resourcesPath: process.resourcesPath, appPath: app.getAppPath(), devOrigin }),
+  (state) => {
+    for (const w of BrowserWindow.getAllWindows()) if (isAppUrl(w.webContents.getURL())) w.webContents.send('tala:backend-state', state)
   }
-}
+)
 
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -39,6 +44,12 @@ function createWindow(): BrowserWindow {
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true }
   })
   win.once('ready-to-show', () => win.show())
+  // Closing the window is a quit, so the "Tala is recording" question runs while the window still exists.
+  win.on('close', (e) => {
+    if (quitStage === 'done' || noBackend) return
+    e.preventDefault()
+    app.quit()
+  })
   // The page title stays "Tala" whatever the HTML says.
   win.on('page-title-updated', (e) => e.preventDefault())
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -49,11 +60,28 @@ function createWindow(): BrowserWindow {
   win.webContents.on('will-attach-webview', (e) => e.preventDefault())
 
   if (!app.isPackaged && devUrl) void win.loadURL(devUrl)
-  else void win.loadFile(join(__dirname, '../renderer/index.html'))
+  else void win.loadURL(`${APP_ORIGIN}/index.html`)
   return win
 }
 
+// A second Tala would run a second backend over the first one's files: focus the first window and quit.
+const gotLock = app.requestSingleInstanceLock()
+if (!gotLock) app.quit()
+app.on('second-instance', () => {
+  const win = BrowserWindow.getAllWindows()[0] ?? (app.isReady() && quitStage === 'idle' ? createWindow() : undefined)
+  if (!win) return
+  if (win.isMinimized()) win.restore()
+  win.focus()
+})
+
 app.whenReady().then(() => {
+  if (!gotLock) return
+  protocol.handle('app', (req) => {
+    const url = new URL(req.url)
+    const file = url.host === 'tala' ? resolveAppFile(rendererRoot, url.pathname) : null
+    return file ? net.fetch(pathToFileURL(file).toString()) : new Response('Not found', { status: 404 })
+  })
+
   // The renderer never gets the microphone or any other permission: Tala records through the backend.
   // The one exception is writing to the clipboard from the app's own page, for Copy notes.
   const allowed = (permission: string, url: string | undefined): boolean => permission === 'clipboard-sanitized-write' && isAppUrl(url ?? '')
@@ -76,6 +104,14 @@ app.whenReady().then(() => {
     if (width < 960 || height < 600 || width > 10_000 || height > 10_000) return
     BrowserWindow.fromWebContents(e.sender)?.setContentSize(width, height)
   })
+  ipcMain.handle('tala:backend', (e): BackendState | undefined => (fromApp(e.senderFrame?.url) ? (noBackend ? { state: 'off' } : backend.state()) : undefined))
+  ipcMain.handle('tala:backend-retry', (e) => {
+    if (fromApp(e.senderFrame?.url) && !noBackend) return backend.retry()
+  })
+  ipcMain.handle('tala:quit', (e) => {
+    if (fromApp(e.senderFrame?.url)) app.quit()
+  })
+  if (!noBackend) void backend.start()
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -84,4 +120,35 @@ app.whenReady().then(() => {
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
+})
+
+// Quit: ask first if a recording runs, then stop the backend (POST /shutdown, up to 30 s, then kill) before exiting.
+app.on('before-quit', (e) => {
+  if (quitStage === 'done' || noBackend) return
+  e.preventDefault()
+  if (quitStage === 'stopping') return
+  quitStage = 'stopping'
+  void (async () => {
+    if (await backend.recording()) {
+      const win = BrowserWindow.getAllWindows()[0]
+      const options = {
+        type: 'question' as const,
+        title: 'Tala',
+        message: 'Tala is recording',
+        detail: 'Stop and quit saves the audio from this meeting on this PC, then closes Tala.',
+        buttons: ['Stop and quit', 'Keep recording'],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true
+      }
+      const { response } = await (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options))
+      if (response !== 0) {
+        quitStage = 'idle'
+        return
+      }
+    }
+    await backend.stop()
+    quitStage = 'done'
+    app.quit()
+  })()
 })

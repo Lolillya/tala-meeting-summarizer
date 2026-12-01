@@ -180,7 +180,7 @@ test.describe('First run', () => {
         async ({ BrowserWindow }, { query }) => {
           const win = BrowserWindow.getAllWindows()[0]
           const url = new URL(win.webContents.getURL())
-          await win.loadFile(decodeURIComponent(url.pathname.replace(/^\//, '')), { query })
+          await win.loadURL(url.protocol + '//' + url.host + url.pathname + '?' + new URLSearchParams(query))
         },
         { query }
       )
