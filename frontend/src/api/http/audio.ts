@@ -76,6 +76,18 @@ export function createPlayback(urlFor: (track: Track) => string, durationS: numb
     }
   }
 
+  const release = (): void => {
+    if (released) return
+    resumeAt = state().position_s
+    released = true
+    for (const { el } of els) {
+      el.pause()
+      el.removeAttribute('src')
+      el.load()
+    }
+    emit()
+  }
+
   return {
     duration_s: durationS,
     getState: state,
@@ -113,19 +125,9 @@ export function createPlayback(urlFor: (track: Track) => string, durationS: numb
       listeners.add(listener)
       return () => void listeners.delete(listener)
     },
-    release() {
-      if (released) return
-      resumeAt = state().position_s
-      released = true
-      for (const { el } of els) {
-        el.pause()
-        el.removeAttribute('src')
-        el.load()
-      }
-      emit()
-    },
+    release,
     dispose() {
-      if (!released) this.release()
+      release()
       cleanups.forEach((c) => c())
       listeners.clear()
     }

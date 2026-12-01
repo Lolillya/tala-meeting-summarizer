@@ -115,6 +115,50 @@ describe('Event stream', () => {
     }
   })
 
+  it('drops a connection that never answers, counting from the request', async () => {
+    vi.useFakeTimers()
+    try {
+      let opens = 0
+      const http: Pick<Http, 'open'> = {
+        open: (_path, signal) => {
+          opens++
+          return new Promise<Response>((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))))
+        }
+      }
+      const stream = createEventStream(http, { idleMs: 45_000, minDelayMs: 1000 })
+      await vi.advanceTimersByTimeAsync(45_000)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(opens).toBe(2)
+      stream.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('leftover text from a dropped connection does not join the next connection first event', async () => {
+    vi.useFakeTimers()
+    try {
+      const first = controlled()
+      const second = controlled()
+      const answers = [first.response, second.response]
+      const http: Pick<Http, 'open'> = { open: async () => answers.shift() ?? new Promise<Response>(() => undefined) }
+      const stream = createEventStream(http, { minDelayMs: 1000 })
+      const seen: StreamEvent[] = []
+      stream.subscribe((e) => seen.push(e))
+      await vi.advanceTimersByTimeAsync(0)
+      first.push('event: meeting.updated\ndata: {"meeting_id":"old"') // cut off mid-event
+      await vi.advanceTimersByTimeAsync(0)
+      first.end()
+      await vi.advanceTimersByTimeAsync(1000)
+      second.push('event: meeting.updated\ndata: {"meeting_id":"m","status":"done"}\n\n')
+      await vi.advanceTimersByTimeAsync(0)
+      expect(seen).toEqual([{ type: 'meeting.updated', data: { meeting_id: 'm', status: 'done' } }])
+      stream.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('stops for good after close', async () => {
     vi.useFakeTimers()
     try {

@@ -28,6 +28,15 @@ try {
   process.exit(2)
 }
 
+// A string-free check: the scenario code is a dynamic import, so a build that has it ships a second .js chunk.
+try {
+  const chunks = readdirSync(join(OUT, 'renderer', 'assets')).filter((name) => name.endsWith('.js'))
+  if (chunks.length > 1) hits.push(`out/renderer/assets has ${chunks.length} .js files (${chunks.join(', ')}); a normal build has one`)
+} catch (error) {
+  console.error(`build:check could not read out/renderer/assets. Run "npm run build" first. (${error.message})`)
+  process.exit(2)
+}
+
 if (hits.length > 0) {
   console.error('build:check failed: this build contains scenario or fake-only code:')
   for (const hit of hits) console.error(`  ${hit}`)

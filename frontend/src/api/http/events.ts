@@ -99,32 +99,24 @@ export function createEventStream(http: Pick<Http, 'open'>, { minDelayMs = 1000,
     }
   }
 
-  const parser = createSseParser(({ event, data }) => {
+  const onMessage = ({ event, data }: SseMessage): void => {
     if (!KNOWN.has(event)) return
     try {
       dispatch({ type: event, data: JSON.parse(data) } as StreamEvent)
     } catch {
       // Not JSON: ignore the message.
     }
-  })
+  }
 
-  async function read(reader: ReadableStreamDefaultReader<Uint8Array>, ctrl: AbortController): Promise<void> {
+  async function read(reader: ReadableStreamDefaultReader<Uint8Array>, rearm: () => void): Promise<void> {
     const decoder = new TextDecoder()
-    let idle: ReturnType<typeof setTimeout> | undefined
-    const rearm = (): void => {
-      clearTimeout(idle)
-      idle = setTimeout(() => ctrl.abort(), idleMs)
-    }
-    rearm()
-    try {
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) return
-        rearm()
-        parser.push(decoder.decode(value, { stream: true }))
-      }
-    } finally {
-      clearTimeout(idle)
+    // A new parser per connection: text left over from a dropped one must not join the next connection's first event.
+    const parser = createSseParser(onMessage)
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) return
+      rearm()
+      parser.push(decoder.decode(value, { stream: true }))
     }
   }
 
@@ -132,17 +124,25 @@ export function createEventStream(http: Pick<Http, 'open'>, { minDelayMs = 1000,
     let delay = minDelayMs
     let dropped = false
     while (!closed) {
+      const ctrl = new AbortController()
+      current = ctrl
+      let idle: ReturnType<typeof setTimeout> | undefined
+      const rearm = (): void => {
+        clearTimeout(idle)
+        idle = setTimeout(() => ctrl.abort(), idleMs)
+      }
+      rearm() // Starts with the request, so a server that accepts the connection and never answers is dropped too.
       try {
-        const ctrl = new AbortController()
-        current = ctrl
         const res = await http.open('/events', ctrl.signal)
         if (!res.body) throw new Error('No stream')
         delay = minDelayMs
         if (dropped) for (const r of [...reconnects]) r()
         dropped = false
-        await read(res.body.getReader(), ctrl)
+        await read(res.body.getReader(), rearm)
       } catch {
         // Fall through to the wait.
+      } finally {
+        clearTimeout(idle)
       }
       if (closed) return
       dropped = true
