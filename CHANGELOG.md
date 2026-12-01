@@ -2,11 +2,18 @@
 
 All notable changes to Tala. This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased: Phase 5 integration (in progress, 2026-12-01)
+## Unreleased: Phase 5 integration (features built, real-PC check pending, 2026-12-01)
 
-Electron starts and stops the backend, and the screens use the real backend. Recording, transcribing and summarizing now run through the app. Export files, **Open folder** and the folder picker are not done yet.
+Electron starts and stops the backend, and the screens use the real backend. Recording, transcribing, summarizing, export, **Open folder**, the folder picker and notifications all run through the app. What remains is the manual check on a real PC.
 
 ### Added
+
+- **Export** on a meeting: Markdown (**Markdown (.md)**), Word (**Word document (.docx)**), **PDF** and **Plain text (.txt)**. Each opens a Save dialog. **Cancel** saves nothing.
+- **PDF** writes the summary as it looks on screen, always in light colours, with no sidebar, tabs or buttons. It is named like the other exports (date, time and title).
+- **Save to the meeting folder** writes `summary.docx` and `summary.txt` next to `summary.md`.
+- **Open folder** (in the **Files** section of the side panel, and in the **More actions** menu). Tala finds the meeting's folder itself. It opens only an existing folder on a drive letter. If the folder is gone, Tala says "Tala can't find this meeting's folder. It may have been moved or deleted."
+- **Change** in **Settings** opens a folder picker. The chosen folder is checked like a typed one.
+- Desktop notifications when a transcript or summary is ready while Tala is in the background: **Transcript ready** or **Summary ready**, with the meeting title only (never transcript text). Clicking one opens the meeting.
 
 - The screens call the real backend. They share one live event stream. After a reconnect, Tala catches up on anything it missed.
 - Audio plays from the backend on the **Audio** tab of a meeting.
@@ -38,8 +45,7 @@ Electron starts and stops the backend, and the screens use the real backend. Rec
 
 ### Not done yet
 
-- Export files, PDF export, **Open folder**, the folder picker and notifications still wait for the Electron IPC work (F3).
-- The manual Phase 5 checks on a real PC (`docs/testing.md`) have not been run yet.
+- The manual Phase 5 checks on a real PC (`docs/testing.md`) have not been run yet. They include opening an exported PDF, and a real Windows notification from the installed build (Phase 6).
 
 ## Phase 3: backend (2026-11-29)
 
