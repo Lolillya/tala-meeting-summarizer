@@ -22,10 +22,10 @@ export function createMeetingApi(http: Http, stream: EventStream, onShown: (id: 
     deleteMeeting: (id) => http.json<void>('DELETE', `/meetings/${seg(id)}`),
     // Only a press on Generate summary, Try again or Regenerate summary gets here (the screen's own guard).
     requestSummary: (id) => http.json<SummaryJob>('POST', `/meetings/${seg(id)}/summary`, {}),
-    // F3 seams (Electron save dialog, printToPDF, shell.openPath): not built yet, so they say so instead of pretending.
-    exportMeeting: () => Promise.reject(new Error('Export needs the save dialog (Phase 5, F3)')),
+    // Electron main does these (save dialog, printToPDF, shell.openPath). It gets a meeting id, never a path.
+    exportMeeting: (id, choice) => (window.tala ? (choice === 'pdf' ? window.tala.exportPdf(id) : window.tala.exportMeeting(id, choice)) : Promise.reject(new Error('Export needs the Tala app'))),
     saveExportToFolder: (id) => http.json<SavedExport>('POST', `/meetings/${seg(id)}/export/save`),
-    openFolder: () => Promise.reject(new Error('Open folder needs Electron (Phase 5, F3)')),
+    openFolder: (id) => (window.tala ? window.tala.openFolder(id) : Promise.reject(new Error('Open folder needs the Tala app'))),
     getSettings: async (): Promise<MeetingSettings> => {
       const [settings, options] = await Promise.all([http.json<Settings>('GET', '/settings'), http.json<SettingsOptions>('GET', '/settings/options')])
       return { your_name: settings.your_name, claude_model: settings.claude_model, claude_model_label: modelLabel(options, settings.claude_model) }

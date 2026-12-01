@@ -63,6 +63,17 @@ function Workspace({ kit, conn, theme, setTheme }: { kit: ScenarioKit | null; co
     setRoute({ name: 'record' })
   }, [])
   const openMeeting = useCallback((id: string) => setRoute({ name: 'meeting', id }), [])
+  // A finished transcript or summary: main shows a notification, but only when Tala's window isn't focused.
+  useEffect(() => {
+    const tala = window.tala
+    if (kit || !apis || !tala) return
+    return apis.meeting.subscribe((event) => {
+      if (event.type !== 'job.done' || !event.data.meeting_id) return
+      if (event.data.kind === 'summary' || event.data.kind === 'transcribe') void tala.notify(event.data.kind === 'summary' ? 'summary' : 'transcript', event.data.meeting_id).catch(() => undefined)
+    })
+  }, [kit, apis])
+  // Clicking that notification opens the meeting.
+  useEffect(() => window.tala?.onOpenMeeting(openMeeting), [openMeeting])
   const diskFullIds = useRef(new Set<string>())
   // Tala is working on the meeting (a summary after Generate summary, say): that's the Processing screen.
   const openProcessingFor = useCallback((id: string) => setRoute({ name: 'processing', id, diskFull: diskFullIds.current.has(id) }), [])

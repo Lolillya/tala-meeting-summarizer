@@ -42,7 +42,7 @@ export interface MeetingApi {
   saveExportToFolder(id: string): Promise<SavedExport>
   /**
    * Opens the meeting's folder in File Explorer. It takes the meeting id, not a path: in Phase 5 the main process
-   * reads `folder_path` itself from `GET /meetings/{id}`, checks it is a directory under the output folder, and only
+   * reads `folder_path` itself from `GET /meetings/{id}`, checks it is an existing drive-letter directory, and only
    * then calls `shell.openPath`. The renderer never hands over a path (on Windows `openPath` also runs files).
    */
   openFolder(meetingId: string): Promise<void>

@@ -168,6 +168,17 @@ export function SettingsScreen({ api, theme, onThemeChange }: SettingsScreenProp
       if (e.key === 'Enter') commitText(field)
     }
   })
+  const changeFolder = async (): Promise<void> => {
+    const picked = await window.tala?.pickFolder().catch(() => null)
+    if (picked) {
+      setDrafts((d) => ({ ...d, output_folder: picked }))
+      s.clearError('output_folder')
+      void s.save({ output_folder: picked }).then((ok) => ok && dropDraft('output_folder', picked))
+    } else if (!window.tala) {
+      folderInput.current?.focus()
+      folderInput.current?.select()
+    }
+  }
   const selected = options.whisper_models.find((m) => m.name === settings.whisper_model)
   const invalid = (field: SettingsField) => (s.errors[field] ? true : undefined)
 
@@ -289,11 +300,8 @@ export function SettingsScreen({ api, theme, onThemeChange }: SettingsScreenProp
             </Label>
             <div className="mt-2 flex gap-2">
               <Input id={ids.folder} ref={folderInput} aria-describedby={ids.folderError} autoComplete="off" {...textProps('output_folder')} />
-              {/* Until Tala can open Windows' folder picker, Change puts the cursor in the path. */}
-              <Button variant="outline" size="lg" onClick={() => {
-                  folderInput.current?.focus()
-                  folderInput.current?.select()
-                }}>
+              {/* Windows' folder picker; the chosen folder is saved like a typed one, and the backend checks it. Outside Electron, Change puts the cursor in the path. */}
+              <Button variant="outline" size="lg" onClick={() => void changeFolder()}>
                 <FolderOpen aria-hidden="true" />
                 Change
               </Button>
