@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Tala: record, transcribe and summarize meetings on your own PC",
+  "author": "Lolillya",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
@@ -12,7 +13,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "node scripts/vitest.mjs run",
     "build:e2e": "node scripts/build-e2e.mjs",
-    "build:check": "electron-vite build && node scripts/check-no-scenarios.mjs"
+    "build:check": "electron-vite build && node scripts/check-no-scenarios.mjs",
+    "dist": "npm run build:check && powershell -NoProfile -ExecutionPolicy Bypass -File ../backend/scripts/build-backend.ps1 && electron-builder --win nsis --publish never"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.0",
@@ -36,6 +38,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "eslint": "^10.16.0",
     "eslint-plugin-react-hooks": "^7.1.1",

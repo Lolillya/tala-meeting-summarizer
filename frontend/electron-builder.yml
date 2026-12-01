@@ -1,0 +1,34 @@
+# Installer config (Phase 6, P2b). Per-user NSIS, unsigned, no auto-update, no publish entry.
+# appId must equal APP_ID in src/main/backend-logic.ts (a test checks it).
+appId: io.github.lolillya.tala
+productName: Tala
+directories:
+  buildResources: resources
+  output: dist
+files:
+  - out/**
+  - package.json
+  - "!node_modules/**"  # Vite already bundles every runtime dependency into out/
+asar: true
+# The one-folder PyInstaller build; main starts resources/backend/tala-backend.exe.
+extraResources:
+  - from: ../backend/dist/tala-backend
+    to: backend
+win:
+  target: nsis
+  icon: resources/icon.png
+nsis:
+  oneClick: true
+  perMachine: false
+  allowElevation: false
+  createStartMenuShortcut: true
+  createDesktopShortcut: false
+  shortcutName: Tala
+  deleteAppDataOnUninstall: false
+  runAfterFinish: true
+  packElevateHelper: false  # only electron-updater uses it; Tala has no auto-update
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
