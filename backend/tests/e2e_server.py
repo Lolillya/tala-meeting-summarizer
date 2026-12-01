@@ -15,7 +15,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -25,6 +25,8 @@ from tests.fakes import audio, claude, whisper
 
 CLAUDE_CALLS_FILE = "claude_calls.txt"
 PUMP_TICK_S = 0.05
+CLAUDE_DELAY_S = 1.5  # fake Claude answers after this long
+WHISPER_SEGMENT_DELAY_S = 0.22  # 8 segments over 2 tracks: about 1.8 s of percent events
 AMPLITUDE = 3000  # loud enough for levels and wav_has_sound
 RATES = {audio.MIC["index"]: 16000, audio.LOOPBACK["index"]: 48000}
 
@@ -62,7 +64,27 @@ class CountingMessages(claude.FakeMessages):
     def create(self, **kw: Any) -> Any:
         self.count += 1
         self.path.write_text(str(self.count), encoding="utf-8")
+        time.sleep(CLAUDE_DELAY_S)  # keeps "Writing summary" on screen long enough to see
         return super().create(**kw)
+
+
+class SlowWhisperModel(whisper.FakeWhisperModel):
+    """Yields each segment after a delay, so real per-segment percent events spread over time."""
+
+    def transcribe(self, path: Any, **kw: Any) -> tuple[Iterator[Any], Any]:
+        segments, info = super().transcribe(path, **kw)
+
+        def slow() -> Iterator[Any]:
+            for s in segments:
+                time.sleep(WHISPER_SEGMENT_DELAY_S)
+                yield s
+
+        return slow(), info
+
+
+def _track(start: float, texts: Sequence[str]) -> list[Any]:
+    """Equal 1 s segments; percent is end / last end, so each one reports a rising percent."""
+    return [whisper.seg(start + i, start + i + 0.9, t) for i, t in enumerate(texts)]
 
 
 def _pump(pa: audio.FakePyAudio) -> None:
@@ -112,10 +134,26 @@ def install_fakes(data: Path) -> None:
 
     devices.mic_blocked_by_windows = lambda: False  # type: ignore[assignment]
 
-    model = whisper.FakeWhisperModel(
+    model = SlowWhisperModel(
         segments_by_file={
-            "mic.wav": [whisper.seg(0.2, 1.5, " Let's talk about the consent wording.")],
-            "computer.wav": [whisper.seg(1.6, 3.0, " Legal wants the line to be plain.")],
+            "mic.wav": _track(
+                0.2,
+                [
+                    " Let's talk about the consent wording.",
+                    " Does everyone know it is recorded?",
+                    " I will tell them at the start.",
+                    " Then we can begin.",
+                ],
+            ),
+            "computer.wav": _track(
+                4.2,
+                [
+                    " Legal wants the line to be plain.",
+                    " It should say the audio stays here.",
+                    " Only the text goes to Claude.",
+                    " That is the whole story.",
+                ],
+            ),
         }
     )
     faster_whisper.WhisperModel = lambda *a, **kw: model  # type: ignore[assignment,misc]
