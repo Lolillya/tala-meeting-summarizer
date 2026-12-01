@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "tala"
 version = "0.1.0"
 description = "Tala local backend: record, transcribe, summarize."
-requires-python = ">=3.12,<3.14"
+requires-python = ">=3.12,<3.15"
 dependencies = [
     "fastapi>=0.165,<1",
     "uvicorn>=0.54,<1",
@@ -22,6 +22,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=9", "pytest-asyncio>=1.5", "httpx>=0.29", "ruff>=0.17", "pyright>=1.1.414"]
+build = ["pyinstaller>=6.22,<7"]  # Phase 6: only the installer build needs it
 
 [tool.setuptools.packages.find]
 include = ["tala*"]
@@ -29,7 +30,7 @@ include = ["tala*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--strict-markers --strict-config -m 'not slow'"
-markers = ["slow: real `python -m tala` subprocesses; run with `pytest -m slow`"]
+markers = ["slow: real `python -m tala` subprocesses and the frozen bundle; run with `pytest -m slow` (the bundle test also needs TALA_BUNDLE_EXE)"]
 xfail_strict = true
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
