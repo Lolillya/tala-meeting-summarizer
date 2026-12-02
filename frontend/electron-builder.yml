@@ -14,6 +14,12 @@ asar: true
 extraResources:
   - from: ../backend/dist/tala-backend
     to: backend
+# Tala's license and the bundled components' notices, next to Tala.exe (beside Electron's own LICENSE files).
+extraFiles:
+  - from: ../LICENSE
+    to: LICENSE.txt
+  - from: ../THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
 win:
   target: nsis
   icon: resources/icon.png
