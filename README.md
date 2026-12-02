@@ -156,7 +156,7 @@ The same two variables are still required.
 | Settings | `%LOCALAPPDATA%\Tala\settings.json` |
 | Whisper models | `%LOCALAPPDATA%\Tala\models\` |
 | Logs | `%LOCALAPPDATA%\Tala\logs\tala.log` (up to 4 files of 1 MB each) |
-| Window state and browser cache (Electron) | `%APPDATA%\Tala\` |
+| Electron's own files (browser cache) | `%APPDATA%\Tala\` |
 | Meetings (audio, transcript, summary) | `Documents\Meeting Notes\` by default. You can change it in settings. |
 
 Set `TALA_DATA_DIR` to use a different folder than `%LOCALAPPDATA%\Tala`. The logs never contain your token, the API key, query strings, transcript text or tracebacks.
