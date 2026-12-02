@@ -1,3 +1,6 @@
 # pen.dev design files: keep the bytes exactly as pen.dev wrote them
 *.pen -text
 *.png binary
+# Generated with LF by backend/scripts/third_party_notices.py. Without this, a Windows checkout (autocrlf)
+# writes CRLF, the regenerated LF file differs in size, and git status reports it as changed.
+THIRD_PARTY_NOTICES.md text eol=lf
