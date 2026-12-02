@@ -4,6 +4,7 @@
   "private": true,
   "description": "Tala: record, transcribe and summarize meetings on your own PC",
   "author": "Lolillya",
+  "license": "MIT",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
