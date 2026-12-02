@@ -7,7 +7,7 @@
 
 - **P1 done** (commits `5796f8a`, `6a3dd48`, `863ab5e`; reviewed, OK to commit).
   - Built on python.org **Python 3.14.10** (the user moved from 3.13: no more bug fixes or installers for 3.13; onnxruntime has no 3.15 wheel yet, so `requires-python` is `>=3.12,<3.15`).
-  - `backend\dist	ala-backend\` is **292 MB** before compression.
+  - `backend\dist\tala-backend\` is **292 MB** before compression.
   - On this PC: fast pytest 1944 passed; slow 13 passed + 1 xfailed; bundle smoke test 3 passed (start, `/health` version, recovery, `/devices` loads PyAudioWPatch, `tiny` model download through xet, TTS speech transcribed, Word export, shutdown, stdin EOF, no-token exit 2).
   - The user's `backend\.venv` is now on 3.14.10. The old Store Python venv is kept as `backend\.venv-store-old` until the user deletes it.
   - Build warnings, both harmless (reviewed): optional `onnx` module missing (only `onnxruntime.tools` uses it), `tzdata` not found (Tala uses no `ZoneInfo`).
@@ -19,8 +19,9 @@
   - ~~P-b in this plan says the bundle needs certifi.~~ Corrected by A1: anthropic and huggingface_hub use httpx2 → httpcore2 → `truststore` and the Windows certificate store (so corporate TLS-inspection proxies work). `cacert.pem` is correctly absent.
 - **A1 done** (architect, 2026-12-01): `docs/architecture.md` has the Packaging component, the installed layout, decisions 33–48 (D1–D7, P-a to P-i) plus 49 (Python 3.14) and 50 (truststore, `hf_xet`), and the Phase 6 risks. `docs/packaging-notes.md` closes the CUDA question (D1) and records truststore, `hf_xet` and Python 3.14. No contract change; the lead tells `frontend-dev` and `backend-dev` when they next start (no teammates were running to message).
 - **P2a done** (`59df3f0`, `a40c26d`): icon PNGs at 16, 24, 32, 48, 256 px in `frontend/resources/`; the App icon component gained 24 and 48 px.
-- **P2b built and installed** (`d7f7db9`, `0d66dfe`, reviewed). Installer `Tala Setup 0.1.0.exe` is **204 MB**; installed size **652 MB**; app.asar 2.2 MB (no `node_modules`). Silent per-user install on the user's PC: no admin prompt, folder `%LOCALAPPDATA%\Programs\tala` (lowercase: from the package `name`), Start-menu shortcut `Tala`, publisher Lolillya. Installed Tala reached `/health` 200 in about 1 s; processes are `Tala.exe` + `tala-backend.exe`, no `python.exe`. Still to hand-check: no console flash, Start-menu icon, quit leaves no `tala-backend.exe`, uninstall keeps `%LOCALAPPDATA%\Tala`, `%APPDATA%\Tala` and `Documents\Meeting Notes`.
-- **Next:** P2a (icon export, ui-designer), then P2b (installer config, frontend-dev).
+- **P2b built and installed** (`d7f7db9`, `0d66dfe`, reviewed). Installer `Tala Setup 0.1.0.exe` is **204 MB**; installed size **652 MB**; app.asar 2.2 MB (no `node_modules`). Silent per-user install on the user's PC: no admin prompt, folder `%LOCALAPPDATA%\Programs\tala` (lowercase: from the package `name`), Start-menu shortcut `Tala`, publisher Lolillya. Installed Tala reached `/health` 200 in about 1 s; processes are `Tala.exe` + `tala-backend.exe`, no `python.exe`.
+- **P2b uninstall and reinstall checked (2026-12-02).** The user uninstalled and reinstalled; Tala works normally. Afterwards `%LOCALAPPDATA%\Tala` (with `tala.db` and `logs`), `%APPDATA%\Tala` and both meetings in `Documents\Meeting Notes` were still there. Still to confirm in P4: no console flash, the Start-menu icon, and quit leaving no `tala-backend.exe`.
+- **Next:** P3 (release workflow, backend-dev), then P4 (QA of the installed build).
 - **Phase 5:** complete (the user moved on). Its manual checks are still open; see "Open from Phase 5".
 
 ## User decisions (2026-12-01, all as recommended)
