@@ -20,15 +20,16 @@ For step-by-step instructions for everyday use, read the [user guide](docs/user-
 | 2 | 25 screen designs, light and dark | Done |
 | 3 | Backend: recording, transcription, summary, meetings API | Done |
 | 4 | Frontend: React screens | Done |
-| 5 | Integration: Electron starts and stops the backend, and the screens use it | Features built: the real backend runs the whole flow, with export (Markdown, Word, PDF, text), **Open folder**, the folder picker and notifications. Still to do: the manual checks on a real PC. See [CHANGELOG.md](CHANGELOG.md). |
-| 6 | Packaging: one Windows installer | Not started |
+| 5 | Integration: Electron starts and stops the backend, and the screens use it | Done. The real backend runs the whole flow, with export (Markdown, Word, PDF, text), **Open folder**, the folder picker and notifications. The remaining manual checks move to the Phase 6 QA. See [CHANGELOG.md](CHANGELOG.md). |
+| 6 | Packaging: one Windows installer | In progress. The installer builds and installs for one user with no admin prompt. A GitHub Actions workflow builds it in the cloud. Still to do: QA on the installed app, the install docs and the v0.1.0 release. See [the Phase 6 plan](docs/plans/phase-6-packaging.md). |
 
 ## Repo layout
 
 - `.claude/`: project guide for Claude Code, and the agents and skills that work on Tala.
+- `.github/workflows/`: the release workflow that builds the installer.
 - `design-system/`: design tokens, colour rules and the pen.dev design file.
 - `docs/designs/`: PNG exports of all screens, light and dark, with an index.
-- `backend/`: the local Python service (FastAPI) that records, transcribes and summarizes.
+- `backend/`: the local Python service (FastAPI) that records, transcribes and summarizes. `tala-backend.spec` and `scripts/build-backend.ps1` package it with PyInstaller.
 - `frontend/`: the Electron and React app. See `frontend/README.md`.
 - `e2e/`: end-to-end browser tests for the frontend.
 - `prototype/`: the first working single-file version, kept for reference.
@@ -155,6 +156,7 @@ The same two variables are still required.
 | Settings | `%LOCALAPPDATA%\Tala\settings.json` |
 | Whisper models | `%LOCALAPPDATA%\Tala\models\` |
 | Logs | `%LOCALAPPDATA%\Tala\logs\tala.log` (up to 4 files of 1 MB each) |
+| Window state and browser cache (Electron) | `%APPDATA%\Tala\` |
 | Meetings (audio, transcript, summary) | `Documents\Meeting Notes\` by default. You can change it in settings. |
 
 Set `TALA_DATA_DIR` to use a different folder than `%LOCALAPPDATA%\Tala`. The logs never contain your token, the API key, query strings, transcript text or tracebacks.
@@ -170,7 +172,7 @@ Run these from the `backend` folder, with the virtual environment set up.
 | Command | What it does |
 |---|---|
 | `.venv\Scripts\python.exe -m pytest` | Runs the fast test suite (about 5 min). Skips the `slow` tests. |
-| `.venv\Scripts\python.exe -m pytest -m slow` | Runs the `slow` tests, which start the real `python -m tala` process (about 2.5 min). |
+| `.venv\Scripts\python.exe -m pytest -m slow` | Runs the `slow` tests, which start the real `python -m tala` process (about 2.5 min). The bundle smoke test is skipped unless `TALA_BUNDLE_EXE` is set (see [Build the installer](#build-the-installer)). |
 | `.venv\Scripts\ruff.exe check .` | Lints the code. |
 | `.venv\Scripts\ruff.exe format --check .` | Checks formatting without changing files. |
 | `.venv\Scripts\pyright.exe --pythonpath .venv\Scripts\python.exe` | Runs the type checker. |
@@ -203,6 +205,46 @@ The full-flow test starts the backend from `backend\.venv` (set up in steps 2 an
 
 `out/` built by `npm run build:e2e` contains the test code. Run `npm run build:check` before you package Tala, so the installer gets a clean build.
 
+## Build the installer
+
+Build on a PC set up as in [Set up for development](#set-up-for-development-windows). `backend\.venv` must come from python.org Python 3.12 to 3.14. The build script refuses the Microsoft Store version. From the `frontend` folder:
+
+```powershell
+npm run dist
+```
+
+This does three things:
+
+1. It runs `npm run build:check`, so no test code gets into the app.
+2. It builds the backend into `backend\dist\tala-backend\` with PyInstaller (`backend\scripts\build-backend.ps1`).
+3. It builds the installer with electron-builder.
+
+The installer is `frontend\dist\Tala Setup <version>.exe`, about 204 MB. Build output is never committed.
+
+What the installer does:
+
+- **It installs for the current Windows user only, with no admin prompt.** The app goes in `%LOCALAPPDATA%\Programs\tala`, about 650 MB.
+- **It adds a Start-menu shortcut** named Tala.
+- **It is unsigned.** Windows SmartScreen may say "Windows protected your PC". Choose **More info**, then **Run anyway**.
+- **It transcribes on the CPU.** The installer doesn't include the GPU libraries.
+- **Uninstalling keeps your data:** `Documents\Meeting Notes`, `%LOCALAPPDATA%\Tala` and `%APPDATA%\Tala` stay.
+
+To check the built backend before you install, close Tala, then run this from the `backend` folder:
+
+```powershell
+$env:TALA_BUNDLE_EXE = "$PWD\dist\tala-backend\tala-backend.exe"
+.venv\Scripts\python.exe -m pytest -m slow tests/test_bundle_smoke.py
+```
+
+The smoke test starts the built `tala-backend.exe`, downloads the `tiny` Whisper model (it needs internet), transcribes a short spoken clip and exports a Word file. It never calls Claude.
+
+### Release workflow
+
+`.github/workflows/release.yml` runs on GitHub's Windows runner. It needs no secrets.
+
+- **Run workflow** (on the Actions tab): runs every check, builds the installer, runs the smoke test, and keeps the installer as a download for 7 days.
+- **Pushing a `v*` tag** (for example `v0.1.0`) does the same, then makes a **draft** GitHub release with the installer attached. The tag must match the version in `frontend/package.json` and `backend/pyproject.toml`. Publish the draft by hand.
+
 ## Privacy
 
 - **Audio stays on this PC.** Tala records, saves and transcribes audio locally. It never uploads audio.
@@ -218,5 +260,6 @@ The full-flow test starts the backend from `backend\.venv` (set up in steps 2 an
 - [API contract](docs/api-contract.md): every endpoint, event and error code.
 - [Architecture](docs/architecture.md): how the backend is built.
 - [Packaging notes](docs/packaging-notes.md): what Electron and the installer must do for the backend.
+- [Phase 6 plan](docs/plans/phase-6-packaging.md): the packaging tasks and where they stand.
 - [Testing](docs/testing.md): the automated suites and the manual checklist for a real PC.
 - [Changelog](CHANGELOG.md): what changed in each phase.
