@@ -18,8 +18,8 @@ For step-by-step instructions for everyday use, read the [user guide](docs/user-
 |---|---|---|
 | 1 | Design system (pen.dev tokens and components) | Done |
 | 2 | 25 screen designs, light and dark | Done |
-| 3 | Backend: recording, transcription, summary, meetings API | Done, pending your review |
-| 4 | Frontend: React screens | Built, pending your review |
+| 3 | Backend: recording, transcription, summary, meetings API | Done |
+| 4 | Frontend: React screens | Done |
 | 5 | Integration: Electron starts and stops the backend, and the screens use it | Features built: the real backend runs the whole flow, with export (Markdown, Word, PDF, text), **Open folder**, the folder picker and notifications. Still to do: the manual checks on a real PC. See [CHANGELOG.md](CHANGELOG.md). |
 | 6 | Packaging: one Windows installer | Not started |
 
