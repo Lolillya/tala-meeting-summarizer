@@ -24,7 +24,20 @@ a = Analysis(
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
-    excludes=["tkinter"],
+    # Dev and build tools that fsspec.conftest and setuptools hooks would otherwise drag in (CI installs .[dev,build]).
+    excludes=[
+        "tkinter",
+        "pytest",
+        "_pytest",
+        "pluggy",
+        "iniconfig",
+        "py",
+        "pygments",
+        "setuptools",
+        "pkg_resources",
+        "_distutils_hack",
+        "jaraco",
+    ],
 )
 pyz = PYZ(a.pure)
 exe = EXE(
