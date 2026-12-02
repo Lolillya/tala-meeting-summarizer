@@ -33,9 +33,11 @@ jobs:
       # python.org builds, so build-backend.ps1's Store Python guard passes.
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.14"
+          python-version: "3.14.10"  # the version constraints.txt and THIRD_PARTY_NOTICES.md were made with
           cache: pip
-          cache-dependency-path: backend/pyproject.toml
+          cache-dependency-path: |
+            backend/pyproject.toml
+            backend/constraints.txt
 
       - uses: actions/setup-node@v7
         with:
@@ -59,7 +61,7 @@ jobs:
         working-directory: backend
         run: |
           python -m venv .venv
-          .venv\Scripts\python.exe -m pip install -e ".[dev,build]"
+          .venv\Scripts\python.exe -m pip install -c constraints.txt -e ".[dev,build]"
           if ($LASTEXITCODE) { exit 1 }
           .venv\Scripts\ruff.exe check .
           if ($LASTEXITCODE) { exit 1 }
@@ -85,6 +87,16 @@ jobs:
       - name: Build the installer
         working-directory: frontend
         run: npm run dist
+
+      # Needs the build above (the bundle check reads backend/build and backend/dist). A changed dependency
+      # makes the generated file differ from the committed one: run the script locally and commit it.
+      - name: Check the third-party notices are current
+        working-directory: backend
+        run: |
+          .venv\Scripts\python.exe scripts\third_party_notices.py
+          if ($LASTEXITCODE) { exit 1 }
+          git diff --exit-code -- ../THIRD_PARTY_NOTICES.md
+          if ($LASTEXITCODE) { throw "THIRD_PARTY_NOTICES.md is out of date: run backend\scripts\third_party_notices.py and commit it" }
 
       # The frozen backend, started as Electron starts it: model download, transcription, export.
       - name: Bundle smoke test
@@ -114,14 +126,35 @@ jobs:
     if: github.event_name == 'push' && github.ref_type == 'tag'  # a manual run on a tag makes no release
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
+      # Only the manifest of GPL and LGPL source archives is needed.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: backend/scripts/gpl-sources.txt
+          sparse-checkout-cone-mode: false
+
       - uses: actions/download-artifact@v8
         with:
           name: tala-installer
           path: installer
+
+      # The source for the GPL and LGPL libraries in the installer goes on the release (see THIRD_PARTY_NOTICES.md).
+      - name: Download the source archives
+        run: |
+          mkdir sources
+          want=0
+          while read -r sha name url || [ -n "$sha" ]; do  # also reads a last line without a newline
+            case "$sha" in ""|"#"*) continue ;; esac
+            want=$((want + 1))
+            curl --fail --location --silent --show-error --retry 3 --max-time 900 --output "sources/$name" "$url"
+            echo "$sha  sources/$name" | sha256sum --check --strict -
+          done < backend/scripts/gpl-sources.txt
+          got=$(ls sources | wc -l)
+          [ "$got" -eq "$want" ] || { echo "expected $want source archives, got $got"; exit 1; }
 
       - name: Create the draft release
         env:
@@ -129,8 +162,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.build.outputs.version }}
-        run: >
-          gh release create "$TAG" "installer/Tala Setup $VERSION.exe"
-          --draft --verify-tag
-          --title "Tala $VERSION"
-          --notes "See CHANGELOG.md for what's new."
+        run: |
+          gh release create "$TAG" "installer/Tala Setup $VERSION.exe" sources/* \
+            --draft --verify-tag \
+            --title "Tala $VERSION" \
+            --notes "See CHANGELOG.md for what's new."
