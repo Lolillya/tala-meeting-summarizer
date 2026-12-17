@@ -2,6 +2,35 @@
 
 All notable changes to Tala. This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.1.0: first release (date set when published)
+
+The first Windows installer for Tala. It records, transcribes and summarizes your meetings on one PC. The features are the ones built in Phases 3 to 5; see the Phase 5 entry below for the details.
+
+### Added
+
+- **Tala Setup 0.1.0.exe**, a Windows installer. It installs for the current user only, with no admin prompt, and adds a **Tala** Start-menu shortcut. Tala opens when the install finishes.
+- Install, SmartScreen and uninstall steps in `README.md` and `docs/user-guide.md`, and a note on mapped network drives for meeting folders.
+- `LICENSE` (MIT) and `THIRD_PARTY_NOTICES.md`, next to `Tala.exe`.
+- Source archives for the GPL and LGPL components are attached to each release.
+- A release workflow. A `v*` tag builds and tests the installer and creates a **draft** GitHub release with it attached. The release is published by hand.
+
+### Changed
+
+- Uninstalling keeps your data. It never deletes `Documents\Meeting Notes` (or your chosen folder), `%LOCALAPPDATA%\Tala` or `%APPDATA%\Tala`.
+- From 0.1.0 on, the stored formats are released: the meeting database, `settings.json` and the meeting folder layout. Later changes to the database come as numbered migrations.
+
+### Known limits
+
+- CPU only. Transcription doesn't use a graphics card yet.
+- Unsigned. Windows SmartScreen shows **Windows protected your PC** the first time. Choose **More info**, then **Run anyway**.
+- No automatic updates. New versions come from the GitHub Releases page.
+- Windows 10 or 11, 64-bit. The first run needs internet once, to download the Whisper model.
+
+### Security and privacy
+
+- Audio stays on this PC. Only transcript text goes to Claude, and only after you press **Generate summary**.
+- The installer contains no API key. Tala still reads your key from `ANTHROPIC_API_KEY`.
+
 ## Unreleased: Phase 5 integration (features built, real-PC check pending, 2026-12-01)
 
 Electron starts and stops the backend, and the screens use the real backend. Recording, transcribing, summarizing, export, **Open folder**, the folder picker and notifications all run through the app. What remains is the manual check on a real PC.
