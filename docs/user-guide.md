@@ -14,13 +14,31 @@ Tala records your meetings on your own Windows PC. It writes a transcript on thi
 - **Only the transcript text goes to Claude.** That happens only when you press **Generate summary**. Tala never sends anything on its own.
 - **Everyone must be told before recording.** Tala won't start a recording until you confirm that everyone in the meeting knows.
 
+## Install Tala
+
+Tala installs for your Windows account only. The installer doesn't ask for an administrator password.
+
+1. Open the Tala releases page: `https://github.com/Lolillya/tala-meeting-summarizer/releases`.
+2. Under the newest release, download **Tala Setup 0.1.0.exe**. It is about 204 MB.
+3. Close Tala if it is open.
+4. Open the file you downloaded. The installer runs without questions. Tala opens when the install finishes.
+5. If Windows shows **Windows protected your PC**, press **More info**, then press **Run anyway**. Windows shows this because this version of Tala is not signed with a paid certificate. It is expected for version 0.1.0.
+
+Tala takes about 650 MB on your PC once installed. You'll find it in the Start menu as **Tala**.
+
+Tala doesn't update itself. To get a new version, come back to the releases page and install the new **Tala Setup** file the same way. Close Tala before you run it.
+
+To remove Tala, see [Uninstall Tala](#uninstall-tala).
+
 ## Before you start
 
 You need:
 
-- Windows 10 or Windows 11.
+- Windows 10 or Windows 11, 64-bit.
 - A Claude API key, if you want summaries. Tala reads the key from the `ANTHROPIC_API_KEY` environment variable. You can still record and transcribe without one.
-- An internet connection the first time Tala downloads the Whisper speech model. After that, transcription works offline.
+- Claude API usage is billed separately by Anthropic. A Claude Pro or Max subscription doesn't cover it. A summary costs a few cents.
+- An internet connection the first time Tala downloads the Whisper speech model (about 0.5 GB for the default **small** model). After that, transcription works offline.
+- Tala transcribes on your PC's processor (CPU) in this version. It doesn't use a graphics card yet, so transcripts can take a while on an older PC.
 
 ### Add your Claude API key
 
@@ -167,7 +185,6 @@ When a transcript or summary is ready and Tala is in the background, Windows sho
 - Tala shows no notification while its window is in front.
 - A notification never writes a summary. Press **Generate summary** for that.
 - If you don't see notifications, check that Windows allows them for Tala: **Settings**, then **System**, then **Notifications**.
-- Until the Tala installer is ready, Windows may not show these notifications, or may show them under another name.
 
 ## Meetings
 
@@ -206,9 +223,11 @@ Tala needs a full folder path on a drive, such as `C:\Users\you\Documents`. Pres
 |---|---|
 | `C:\Users\you\Documents\Meeting Notes` | `\\server\share\Notes` (a network folder) |
 | `D:\Meetings` (the folder must already exist) | `\\?\C:\Notes` (a device path) |
-| | `C:Notes` (no slash after the drive letter) |
+| `Z:\Meetings` (a mapped network drive, see the note below) | `C:Notes` (no slash after the drive letter) |
 
 If you type a folder that isn't allowed, Tala says **Tala needs a full folder path, like C:\Users\you\Documents.** and keeps the old folder.
+
+**Mapped network drive:** you can save meetings to a network drive that you have mapped to a drive letter, such as `Z:`. A saved recording can fail if the network connection drops while Tala is saving to that drive. Keep the connection up while you record. If you want the safest option, save to a folder on this PC.
 
 - Tala creates the default folder for you. Any other folder you choose must already exist. In the folder picker, you can make a new folder.
 - A folder you pick is saved like a typed one, and Tala checks it the same way.
@@ -249,3 +268,32 @@ If the service doesn't start, Tala shows **Tala isn't ready**, with the reason, 
 Your meetings are not lost. The audio, transcripts and summaries stay on this PC.
 
 If you ask for help, the log file may help. It is at `%LOCALAPPDATA%\Tala\logs\tala.log`. The log never contains your API key, your transcript text or your recordings.
+
+## Where Tala keeps your files
+
+| What | Where |
+|---|---|
+| The Tala program | `%LOCALAPPDATA%\Programs\tala` |
+| Meetings: audio, transcript and summary | `Documents\Meeting Notes`, or the folder you chose in **Settings** |
+| Meeting list and settings | `%LOCALAPPDATA%\Tala` (`tala.db` and `settings.json`) |
+| Speech models | `%LOCALAPPDATA%\Tala\models` |
+| Log file | `%LOCALAPPDATA%\Tala\logs\tala.log` |
+| Electron's own files | `%APPDATA%\Tala` |
+
+To open one of these folders, paste its path into the address bar of File Explorer. For example, type `%LOCALAPPDATA%\Tala` and press **Enter**.
+
+## Uninstall Tala
+
+1. Close Tala.
+2. Open **Settings**, then **Apps**. On Windows 11, choose **Installed apps**. On Windows 10, choose **Apps & features**.
+3. Find **Tala** in the list. Choose **Uninstall**, then confirm.
+
+Uninstalling removes the Tala program and its Start-menu shortcut. **It never deletes your meetings or your settings.** These stay on your PC:
+
+- `Documents\Meeting Notes`, or the folder you chose for meetings. This holds your recordings, transcripts and summaries.
+- `%LOCALAPPDATA%\Tala`. This holds the meeting list, your settings, the speech models and the log file.
+- `%APPDATA%\Tala`. This holds Electron's own files.
+
+When you install Tala again, your old meetings and settings are still there.
+
+To delete your data as well, delete those folders by hand after you uninstall. Deleting `Documents\Meeting Notes` removes your recordings for good. Only do this if you are sure you don't need them.
