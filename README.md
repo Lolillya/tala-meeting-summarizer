@@ -12,6 +12,27 @@ There is no meeting bot. Tala is one person's tool on one Windows PC.
 
 For step-by-step instructions for everyday use, read the [user guide](docs/user-guide.md).
 
+## Install
+
+Tala installs for your Windows account only. It doesn't ask for an administrator password.
+
+**You need:** Windows 10 or Windows 11, 64-bit. The installer is CPU-only for now, so Tala transcribes on your processor and doesn't use a graphics card yet.
+
+1. Go to the [Tala releases page](https://github.com/Lolillya/tala-meeting-summarizer/releases) and download **Tala Setup 0.1.0.exe** from the newest release (about 204 MB).
+2. Close Tala if it is open, then open the file you downloaded. The installer runs without questions.
+3. If Windows shows **Windows protected your PC**, press **More info**, then press **Run anyway**. Version 0.1.0 is not signed with a paid certificate, so Windows shows this warning.
+4. Tala opens when the install finishes. It takes about 650 MB once installed, and it adds a **Tala** shortcut to the Start menu.
+5. The first time you open Tala, it downloads the Whisper speech model (about 0.5 GB for the default **small** model). This needs an internet connection once. After that, transcription works offline.
+6. To write summaries, add a Claude API key in the `ANTHROPIC_API_KEY` environment variable. The [user guide](docs/user-guide.md#before-you-start) explains how.
+
+**Cost:** Claude API usage is billed separately by Anthropic. A Claude Pro or Max subscription doesn't cover it. A summary costs a few cents.
+
+**Updates:** Tala doesn't update itself. Download the new **Tala Setup** file from the releases page and run it. Close Tala first.
+
+**Uninstall:** in **Settings**, go to **Apps**, choose **Tala**, then **Uninstall**. Uninstalling never deletes your meetings or settings: `Documents\Meeting Notes` (or your chosen folder), `%LOCALAPPDATA%\Tala` and `%APPDATA%\Tala` all stay. The [user guide](docs/user-guide.md#uninstall-tala) explains how to remove them by hand.
+
+**License:** Tala is MIT licensed. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), which also ship next to `Tala.exe`. Each release also attaches the source archives for the GPL and LGPL components it bundles.
+
 ## Status
 
 | Phase | Work | Status |
@@ -21,7 +42,7 @@ For step-by-step instructions for everyday use, read the [user guide](docs/user-
 | 3 | Backend: recording, transcription, summary, meetings API | Done |
 | 4 | Frontend: React screens | Done |
 | 5 | Integration: Electron starts and stops the backend, and the screens use it | Done. The real backend runs the whole flow, with export (Markdown, Word, PDF, text), **Open folder**, the folder picker and notifications. The remaining manual checks move to the Phase 6 QA. See [CHANGELOG.md](CHANGELOG.md). |
-| 6 | Packaging: one Windows installer | In progress. The installer builds and installs for one user with no admin prompt. A GitHub Actions workflow builds it in the cloud. Still to do: QA on the installed app, the install docs and the v0.1.0 release. See [the Phase 6 plan](docs/plans/phase-6-packaging.md). |
+| 6 | Packaging: one Windows installer | In progress. The installer builds and installs for one user with no admin prompt. A GitHub Actions workflow builds it in the cloud. The install docs are written. Still to do: QA on the installed app and the v0.1.0 release. See [the Phase 6 plan](docs/plans/phase-6-packaging.md). |
 
 ## Repo layout
 
@@ -41,7 +62,11 @@ Tala has two parts: the Electron window in `frontend/`, and the backend in `back
 
 ### 1. Install Python 3.14
 
-Install Python 3.14 from python.org (3.12 and 3.13 also work). Don't use the Microsoft Store version: it has its own microphone switch, so Tala can't find your mic.
+> **Use python.org Python. Never use Microsoft Store Python.** Install Python 3.14 from python.org (3.12 and 3.13 also work). The build script refuses Store Python.
+>
+> Why: Store Python gets its own microphone switch in Windows, so Tala can't find your mic. Store Python also redirects Tala's data to `%LOCALAPPDATA%\Packages\PythonSoftwareFoundation.Python.3.x_...\LocalCache\Local\Tala`, instead of `%LOCALAPPDATA%\Tala`.
+>
+> Check the Python you have with `py -0p`. None of the lines may show `WindowsApps`. If one does, don't build `backend\.venv` with it. Install python.org Python, then follow step 2 again.
 
 ### 2. Create the virtual environment
 
@@ -262,4 +287,5 @@ The smoke test starts the built `tala-backend.exe`, downloads the `tiny` Whisper
 - [Packaging notes](docs/packaging-notes.md): what Electron and the installer must do for the backend.
 - [Phase 6 plan](docs/plans/phase-6-packaging.md): the packaging tasks and where they stand.
 - [Testing](docs/testing.md): the automated suites and the manual checklist for a real PC.
-- [Changelog](CHANGELOG.md): what changed in each phase.
+- [Changelog](CHANGELOG.md): what changed in each phase and each release.
+- [License](LICENSE) (MIT) and [third-party notices](THIRD_PARTY_NOTICES.md): the open-source parts Tala bundles.
