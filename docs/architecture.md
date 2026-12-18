@@ -132,7 +132,6 @@ Failures branch off without losing anything: `transcription_failed` keeps the au
 
 ```
 tala/
-├── .claude/                 project guide, learnings, agents, skills
 ├── design-system/           pen.dev file, tokens.json, colour rules, design notes
 ├── docs/
 │   ├── api-contract.md      the contract (v1.2)

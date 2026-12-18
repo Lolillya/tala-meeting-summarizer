@@ -46,7 +46,6 @@ Tala installs for your Windows account only. It doesn't ask for an administrator
 
 ## Repo layout
 
-- `.claude/`: project guide for Claude Code, and the agents and skills that work on Tala.
 - `.github/workflows/`: the release workflow that builds the installer.
 - `design-system/`: design tokens, colour rules and the pen.dev design file.
 - `docs/designs/`: PNG exports of all screens, light and dark, with an index.

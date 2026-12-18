@@ -7,7 +7,7 @@
 | Frontend logic and components (Vitest + RTL, placeholder API) | `frontend/src/**/*.test.ts(x)` | `cd frontend && npm test` |
 | Lint and types | `frontend/` | `npm run lint`, `npm run typecheck` |
 | End to end in the real Electron window (Playwright `_electron`): the placeholder suite with `TALA_NO_BACKEND=1`, plus `backend-lifecycle.spec.ts` and `full-flow.spec.ts` on the real backend with fake audio, Whisper and Claude (`backend/tests/e2e_server.py`, needs `backend/.venv`) | `e2e/tests/` | `cd frontend && npm run build:e2e`, then `cd e2e && npx playwright test` |
-| Backend (pytest) | `backend/tests/` | see `.claude/skills/tala-test-mocks` |
+| Backend (pytest) | `backend/tests/` | fakes in `backend/tests/` |
 
 Notes:
 - **Drive-letter case.** A shell opened in `c:\...` (lower-case drive) used to make Vitest load React twice (57 tests failed with "Invalid hook call"). `npm test` now runs `frontend/scripts/vitest.mjs`, which switches to the real path first. Checked on 2026-11-29 with an explicit `cwd`: `npm test` gives the same 13 files and 139 tests from `c:\` and `C:\`, and `npm test -- <file>` passes arguments through. Calling `npx vitest` directly from `c:\` still breaks component tests, so use `npm test`.

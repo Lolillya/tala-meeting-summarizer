@@ -18,7 +18,8 @@ release/
 .env
 .env.*
 !.env.example
-.claude/settings.local.json
+# Claude Code config is kept local, never committed
+.claude/
 
 # Recordings, meeting data and Whisper models stay on the user's PC
 *.wav
