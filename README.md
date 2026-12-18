@@ -18,7 +18,7 @@ Tala installs for your Windows account only. It doesn't ask for an administrator
 
 **You need:** Windows 10 or Windows 11, 64-bit. The installer is CPU-only for now, so Tala transcribes on your processor and doesn't use a graphics card yet.
 
-1. Go to the [Tala releases page](https://github.com/Lolillya/tala-meeting-summarizer/releases) and download **Tala Setup 0.1.0.exe** from the newest release (about 204 MB).
+1. Go to the [Tala releases page](https://github.com/Lolillya/tala-meeting-summarizer/releases) and download **Tala.Setup.0.1.0.exe** from the newest release (about 204 MB).
 2. Close Tala if it is open, then open the file you downloaded. The installer runs without questions.
 3. If Windows shows **Windows protected your PC**, press **More info**, then press **Run anyway**. Version 0.1.0 is not signed with a paid certificate, so Windows shows this warning.
 4. Tala opens when the install finishes. It takes about 650 MB once installed, and it adds a **Tala** shortcut to the Start menu.
@@ -27,7 +27,7 @@ Tala installs for your Windows account only. It doesn't ask for an administrator
 
 **Cost:** Claude API usage is billed separately by Anthropic. A Claude Pro or Max subscription doesn't cover it. A summary costs a few cents.
 
-**Updates:** Tala doesn't update itself. Download the new **Tala Setup** file from the releases page and run it. Close Tala first.
+**Updates:** Tala doesn't update itself. Download the new **Tala.Setup** file from the releases page and run it. Close Tala first.
 
 **Uninstall:** in **Settings**, go to **Apps**, choose **Tala**, then **Uninstall**. Uninstalling never deletes your meetings or settings: `Documents\Meeting Notes` (or your chosen folder), `%LOCALAPPDATA%\Tala` and `%APPDATA%\Tala` all stay. The [user guide](docs/user-guide.md#uninstall-tala) explains how to remove them by hand.
 
@@ -42,7 +42,7 @@ Tala installs for your Windows account only. It doesn't ask for an administrator
 | 3 | Backend: recording, transcription, summary, meetings API | Done |
 | 4 | Frontend: React screens | Done |
 | 5 | Integration: Electron starts and stops the backend, and the screens use it | Done. The real backend runs the whole flow, with export (Markdown, Word, PDF, text), **Open folder**, the folder picker and notifications. The remaining manual checks move to the Phase 6 QA. See [CHANGELOG.md](CHANGELOG.md). |
-| 6 | Packaging: one Windows installer | In progress. The installer builds and installs for one user with no admin prompt. A GitHub Actions workflow builds it in the cloud. The install docs are written. Still to do: QA on the installed app and the v0.1.0 release. See [the Phase 6 plan](docs/plans/phase-6-packaging.md). |
+| 6 | Packaging: one Windows installer | Done. [v0.1.0](https://github.com/Lolillya/tala-meeting-summarizer/releases/tag/v0.1.0) was released on 2026-12-18: one per-user installer, built by a GitHub Actions workflow. See [the Phase 6 plan](docs/plans/phase-6-packaging.md). |
 
 ## Repo layout
 

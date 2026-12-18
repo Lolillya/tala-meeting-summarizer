@@ -19,14 +19,14 @@ Tala records your meetings on your own Windows PC. It writes a transcript on thi
 Tala installs for your Windows account only. The installer doesn't ask for an administrator password.
 
 1. Open the Tala releases page: `https://github.com/Lolillya/tala-meeting-summarizer/releases`.
-2. Under the newest release, download **Tala Setup 0.1.0.exe**. It is about 204 MB.
+2. Under the newest release, download **Tala.Setup.0.1.0.exe**. It is about 204 MB.
 3. Close Tala if it is open.
 4. Open the file you downloaded. The installer runs without questions. Tala opens when the install finishes.
 5. If Windows shows **Windows protected your PC**, press **More info**, then press **Run anyway**. Windows shows this because this version of Tala is not signed with a paid certificate. It is expected for version 0.1.0.
 
 Tala takes about 650 MB on your PC once installed. You'll find it in the Start menu as **Tala**.
 
-Tala doesn't update itself. To get a new version, come back to the releases page and install the new **Tala Setup** file the same way. Close Tala before you run it.
+Tala doesn't update itself. To get a new version, come back to the releases page and install the new **Tala.Setup** file the same way. Close Tala before you run it.
 
 To remove Tala, see [Uninstall Tala](#uninstall-tala).
 

@@ -2,13 +2,13 @@
 
 All notable changes to Tala. This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## 0.1.0: first release (date set when published)
+## 0.1.0: first release (2026-12-18)
 
 The first Windows installer for Tala. It records, transcribes and summarizes your meetings on one PC. The features are the ones built in Phases 3 to 5; see the Phase 5 entry below for the details.
 
 ### Added
 
-- **Tala Setup 0.1.0.exe**, a Windows installer. It installs for the current user only, with no admin prompt, and adds a **Tala** Start-menu shortcut. Tala opens when the install finishes.
+- **Tala.Setup.0.1.0.exe**, a Windows installer. It installs for the current user only, with no admin prompt, and adds a **Tala** Start-menu shortcut. Tala opens when the install finishes.
 - Install, SmartScreen and uninstall steps in `README.md` and `docs/user-guide.md`, and a note on mapped network drives for meeting folders.
 - `LICENSE` (MIT) and `THIRD_PARTY_NOTICES.md`, next to `Tala.exe`.
 - Source archives for the GPL and LGPL components are attached to each release.
