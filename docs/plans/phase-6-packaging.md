@@ -31,7 +31,7 @@
 - **P4 mostly done (2026-12-18):** QA plus the user's real-PC checks pass (see `docs/testing.md`, "Phase 6: installed build"). Still open: 1 (fresh profile and SmartScreen), 12 (non-ASCII user name), the window glance in 8, the installer close prompt in 10, and the unidentified 20 x 20 px button in 11.
 - **P5 docs done (2026-12-18):** README install section, user-guide install, uninstall and file locations, CHANGELOG 0.1.0 (`3a87c5c`, `9f9be0d`, `82d23da`).
 - **History and email check done (2026-12-18):** all 187 commits on `origin/main` scanned. No real secrets (every `sk-ant-` string is a test fake), no `.env`, audio, database or key files, no work identifiers, no Claude trailers. Every commit uses the user's personal Gmail; **user decision: keep it**, no history rewrite. `design-system.pen` is encrypted and was not scanned.
-- **Next:** the user makes the repo public, then says go; the lead tags `v0.1.0`.
+- **Released (2026-12-18):** the repo is public; tag `v0.1.0` on `2b8bdb1`; the release run was green; the user published the draft at 06:52 UTC with `Tala.Setup.0.1.0.exe` (GitHub turns the spaces into dots) and the 6 GPL/LGPL source archives. **Phase 6 complete.**
 - **Phase 5:** complete (the user moved on). Its manual checks are still open; see "Open from Phase 5".
 
 ## User decisions (2026-12-01, all as recommended)
